@@ -101,3 +101,18 @@ Without `TEST_DATABASE_URL` the database tests are skipped. Add `LOADTEST=1 -run
 
     GOOS=linux GOARCH=arm64 go test -c -o /tmp/agent.test ./internal/agent
     docker run --rm -v /tmp/agent.test:/t:ro debian:12 /t -test.v
+
+## Health and security
+
+The **Health & security** page (and each server's Security tab) shows firewall state, SSH root and
+password login, failed SSH logins in 24 h, pending security updates (Ubuntu), reboot required, ports
+listening beyond localhost, and databases found on their usual ports (up, latency, exposed). The agent
+reports this at start and every 10 minutes, without root and without database credentials.
+"Unknown" means it could not be read, not that it is fine.
+
+- The installer adds the agent to `systemd-journal` to count failed logins. That group can read all
+  system logs; the agent sends only the count. Remove `SupplementaryGroups=` from the unit to opt out.
+- Agents installed before 1.1.0 update themselves, but need the install command run once more (no
+  token needed) to get that group.
+- Not covered: database internals (slow queries, replication), custom iptables rules, malware scanning,
+  and alert rules for these checks.

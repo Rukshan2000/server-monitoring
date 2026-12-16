@@ -53,6 +53,7 @@ func (a *API) Handler() http.Handler {
 	admin := func(pattern string, h handler) { mux.Handle(pattern, a.require("settings.manage", h)) }
 
 	read("GET /api/overview", a.overview)
+	read("GET /api/health", a.fleetHealth)
 	read("GET /api/overview/history", a.fleetHistory)
 	read("GET /api/events", a.events)
 	read("GET /api/servers", a.listServers)

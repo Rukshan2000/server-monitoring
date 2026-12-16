@@ -102,6 +102,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	sender.Health = agent.New().Health
 	wake := make(chan struct{}, 1)
 	done := make(chan struct{})
 	go func() {

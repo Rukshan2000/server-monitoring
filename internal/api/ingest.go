@@ -147,6 +147,10 @@ func accept(batch *wire.Batch, now time.Time) ([]wire.Sample, error) {
 	if len(batch.Samples) > wire.MaxBatch || len(batch.Version) > 64 || len(batch.Services) > maxServicesPerServer {
 		return nil, errTooLarge
 	}
+	if h := batch.Health; h != nil && (len(h.PublicPorts) > wire.MaxPorts || len(h.Databases) > wire.MaxDatabases ||
+		len(h.Firewall)+len(h.SSHRootLogin)+len(h.SSHPasswordAuth) > 96) {
+		return nil, errTooLarge
+	}
 	kept := make([]wire.Sample, 0, len(batch.Samples))
 	for _, s := range batch.Samples {
 		if len(s.Disks) > wire.MaxDevices || len(s.Net) > wire.MaxDevices || len(s.Processes) > wire.MaxProcesses || len(s.TCPStates) > 32 {
@@ -240,6 +244,12 @@ func (a *API) store(ctx context.Context, serverID int64, batch *wire.Batch) (wir
 		}
 		if batch.System != nil {
 			if _, err := tx.Exec(ctx, `UPDATE servers SET system_info = $2 WHERE id = $1`, serverID, batch.System); err != nil {
+				return err
+			}
+		}
+		if batch.Health != nil {
+			if _, err := tx.Exec(ctx, `UPDATE servers SET health = $2::jsonb || jsonb_build_object('checked_at', now()) WHERE id = $1`,
+				serverID, batch.Health); err != nil {
 				return err
 			}
 		}

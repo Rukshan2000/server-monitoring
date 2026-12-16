@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -577,4 +578,23 @@ func TestUIAndInstaller(t *testing.T) {
 	}
 	want(t, call(h, "GET", "/download/agent-linux-amd64", "", nil), 404)
 	want(t, call(h, "GET", "/download/release.pub", "", nil), 404) // only binaries and signatures are served
+}
+
+func TestHealthReport(t *testing.T) {
+	e := newEnv(t)
+	id, _ := e.server(t, "s1")
+	send := func(health string, status int) {
+		t.Helper()
+		want(t, call(e.h, "POST", "/api/agent/metrics", `{"health":`+health+`}`, nil, "Authorization", "Bearer s1"), status)
+	}
+	send(`{"firewall":"ufw","firewall_active":true,"public_ports":[22],"databases":[]}`, 200)
+	send(`{"firewall":"`+strings.Repeat("x", 200)+`"}`, 400)
+	for _, path := range []string{"/api/health", fmt.Sprintf("/api/servers/%d", id)} {
+		w := call(e.h, "GET", path, "", e.viewer)
+		want(t, w, 200)
+		if body := w.Body.String(); !strings.Contains(body, "ufw") || !strings.Contains(body, "checked_at") {
+			t.Fatal(path, body)
+		}
+	}
+	want(t, call(e.h, "GET", "/api/health", "", nil), 401)
 }

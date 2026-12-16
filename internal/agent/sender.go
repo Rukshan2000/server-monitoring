@@ -21,6 +21,7 @@ const (
 	minBackoff  = time.Second
 	maxBackoff  = 5 * time.Minute
 	systemEvery = time.Hour
+	healthEvery = 10 * time.Minute
 )
 
 type statusError struct {
@@ -79,8 +80,11 @@ type Sender struct {
 	client   *http.Client
 	info     func() wire.SystemInfo
 	infoSent time.Time
-	batch    int
-	units    []string // services the server wants watched
+	// Health, when set, reports security and database state.
+	Health     func(context.Context) *wire.Health
+	healthSent time.Time
+	batch      int
+	units      []string // services the server wants watched
 	// Interval receives the collection interval when the server changes it.
 	Interval chan time.Duration
 	interval time.Duration
@@ -102,6 +106,9 @@ func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
 	if time.Since(s.infoSent) >= systemEvery {
 		info := s.info()
 		batch.System = &info
+	}
+	if s.Health != nil && time.Since(s.healthSent) >= healthEvery {
+		batch.Health = s.Health(ctx)
 	}
 	var res wire.IngestResponse
 	err = post(ctx, s.client, s.cfg.ServerURL+"/api/agent/metrics", s.cfg.Token, true, batch, &res)
@@ -125,6 +132,9 @@ func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
 	}
 	if batch.System != nil {
 		s.infoSent = time.Now()
+	}
+	if batch.Health != nil {
+		s.healthSent = time.Now()
 	}
 	s.queue.Remove(names)
 	s.units = res.Services

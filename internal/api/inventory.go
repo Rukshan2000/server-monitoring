@@ -56,7 +56,7 @@ func (a *API) getServer(w http.ResponseWriter, r *http.Request, _ user) {
 	}
 	var out string
 	err = a.DB.QueryRow(r.Context(), `SELECT (row_to_json(o)::jsonb || jsonb_build_object(
-			'system', s.system_info, 'latest', s.latest,
+			'system', s.system_info, 'latest', s.latest, 'health', s.health,
 			'processes', COALESCE((SELECT processes FROM process_snapshots WHERE server_id = s.id), '[]')))::text
 		FROM server_overview o JOIN servers s USING (id) WHERE s.id = $1`, id).Scan(&out)
 	if err != nil {
@@ -197,6 +197,17 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request, _ user) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write([]byte(out))
+}
+
+// fleetHealth lists every server's security and database state, and the state of this platform's own database.
+func (a *API) fleetHealth(w http.ResponseWriter, r *http.Request, _ user) {
+	a.queryJSON(w, r, `SELECT
+		(SELECT COALESCE(json_agg(t), '[]') FROM (SELECT o.id, o.name, o.status, o.cpu, o.memory, o.disk, s.health
+			FROM server_overview o JOIN servers s USING (id) ORDER BY lower(o.name), o.id) t) AS servers,
+		pg_database_size(current_database()) AS db_bytes,
+		(SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS db_connections,
+		current_setting('max_connections')::int AS db_max_connections,
+		(SELECT round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 2) FROM pg_stat_database WHERE datname = current_database()) AS db_cache_hit`)
 }
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request, _ user) {

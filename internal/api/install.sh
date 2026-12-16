@@ -69,6 +69,8 @@ After=network-online.target
 
 [Service]
 User=monitor-agent
+# Read access to the journal, to count failed SSH logins. Only the count is sent.
+SupplementaryGroups=systemd-journal
 ExecStart=$BIN run
 Restart=always
 RestartSec=5

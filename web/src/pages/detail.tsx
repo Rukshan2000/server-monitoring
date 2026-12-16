@@ -4,9 +4,10 @@ import { bytes, duration, pct, Row, useData, when } from '../lib'
 import { Page, Status, Table } from '../ui'
 import { Bars, Donut, level, LiveBadge } from '../visuals'
 import { AlertTable } from './alerts'
+import { HealthPanel } from './health'
 import { Endpoints, Services } from './monitors'
 
-const tabs = ['Overview', 'CPU', 'Memory', 'Storage', 'Network', 'Processes', 'Services', 'Endpoints', 'Alerts', 'System']
+const tabs = ['Overview', 'CPU', 'Memory', 'Storage', 'Network', 'Processes', 'Services', 'Endpoints', 'Alerts', 'Security', 'System']
 
 const charts: Record<string, [string, string[], Unit][]> = {
   Overview: [['CPU usage', ['cpu.usage'], 'percent'], ['Memory usage', ['memory.usage'], 'percent'], ['Disk usage', ['disk.usage'], 'percent'], ['Network traffic', ['net.rx', 'net.tx'], 'rate']],
@@ -102,6 +103,7 @@ export function ServerDetail({ id, canWrite }: { id: string; canWrite: boolean }
       {tab === 'Services' && <Services server={s.id} canWrite={canWrite} />}
       {tab === 'Endpoints' && <Endpoints server={s.id} canWrite={canWrite} />}
       {tab === 'Alerts' && <AlertTable query={`state=all&server=${id}`} canWrite={canWrite} />}
+      {tab === 'Security' && <div className="panel p-3"><HealthPanel health={s.health} /></div>}
       {tab === 'System' && <Facts items={[['Hostname', sys.hostname], ['Operating system', sys.os], ['Kernel', sys.kernel], ['Architecture', sys.arch],
         ['Uptime', duration(s.uptime)], ['Boot time', sys.boot_time && when(new Date(sys.boot_time * 1000).toISOString())], ['IP addresses', sys.ips?.join(', ')],
         ['CPU model', sys.cpu_model], ['CPU cores', sys.cores], ['RAM', bytes(sys.memory_total)], ['Storage', bytes(s.storage_bytes)],

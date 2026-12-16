@@ -116,7 +116,37 @@ type Batch struct {
 	Samples []Sample    `json:"samples"`
 	// Services holds the current state of the units the server asked about.
 	Services []ServiceStatus `json:"services,omitempty"`
+	Health   *Health         `json:"health,omitempty"` // sent at start and then every few minutes
 }
+
+// Health is the security and database state of a host. Empty strings and null mean
+// the agent could not determine the value, which is not the same as "fine".
+type Health struct {
+	Firewall        string     `json:"firewall"` // ufw, firewalld or nftables; "" when none was detected
+	FirewallActive  bool       `json:"firewall_active"`
+	SSHRootLogin    string     `json:"ssh_root_login"`
+	SSHPasswordAuth string     `json:"ssh_password_auth"`
+	FailedLogins    *int       `json:"failed_logins_24h"`
+	Updates         *int       `json:"updates"`
+	SecurityUpdates *int       `json:"security_updates"`
+	RebootRequired  bool       `json:"reboot_required"`
+	PublicPorts     []int      `json:"public_ports"` // listening beyond loopback
+	Databases       []Database `json:"databases"`
+}
+
+// Database is a database server found listening on its usual port.
+type Database struct {
+	Engine    string  `json:"engine"`
+	Port      int     `json:"port"`
+	Up        bool    `json:"up"` // accepted a TCP connection
+	LatencyMS float64 `json:"latency_ms"`
+	Public    bool    `json:"public"`
+}
+
+const (
+	MaxPorts     = 512
+	MaxDatabases = 16
+)
 
 type IngestResponse struct {
 	Accepted int `json:"accepted"`
