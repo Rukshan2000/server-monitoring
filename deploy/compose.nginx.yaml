@@ -13,3 +13,11 @@ services:
 
 volumes:
   db:
+
+# A fixed small range: hosts with many Compose projects run out of automatic ones.
+# Set APP_SUBNET if this one is taken.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${APP_SUBNET:-10.231.57.0/28}
