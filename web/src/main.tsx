@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, Me } from './lib'
 import { Audit, Settings, Users } from './pages/admin'
+import { Control } from './pages/control'
 import { Alerts, Channels, Rules } from './pages/alerts'
 import { ServerDetail } from './pages/detail'
 import { Health } from './pages/health'
@@ -19,7 +20,7 @@ function setTheme(dark: boolean) {
 setTheme(localStorage.getItem('theme') ? localStorage.getItem('theme') === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
 
 const nav: [path: string, label: string, permission?: string][] = [
-  ['', 'Overview'], ['servers', 'Servers'], ['health', 'Health & security'], ['alerts', 'Alert center'], ['rules', 'Alert rules'], ['channels', 'Notifications', 'settings.manage'],
+  ['', 'Overview'], ['servers', 'Servers'], ['health', 'Health & security'], ['control', 'Control', 'monitoring.write'], ['alerts', 'Alert center'], ['rules', 'Alert rules'], ['channels', 'Notifications', 'settings.manage'],
   ['services', 'Services'], ['endpoints', 'Endpoints'], ['groups', 'Groups'], ['agents', 'Agents'], ['settings', 'Settings'],
   ['users', 'Users', 'users.manage'], ['audit', 'Audit log', 'audit.read'],
 ]
@@ -67,7 +68,7 @@ function App() {
   const canWrite = can('monitoring.write')
   const [section, id] = route.split('/')
   const pages: Record<string, React.ReactNode> = {
-    '': <Overview />, health: <Health />,
+    '': <Overview />, health: <Health />, control: <Control />,
     servers: id ? <ServerDetail key={id} id={id} canWrite={canWrite} /> : <Servers canWrite={canWrite} />,
     alerts: <Alerts canWrite={canWrite} />, rules: <Rules canWrite={canWrite} />, channels: <Channels />,
     services: <Services canWrite={canWrite} />, endpoints: <Endpoints canWrite={canWrite} />, groups: <Groups canWrite={canWrite} />,

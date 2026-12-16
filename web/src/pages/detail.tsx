@@ -5,9 +5,10 @@ import { Page, Status, Table } from '../ui'
 import { Bars, Donut, level, LiveBadge } from '../visuals'
 import { AlertTable } from './alerts'
 import { HealthPanel } from './health'
+import { ControlPanel } from './control'
 import { Endpoints, Services } from './monitors'
 
-const tabs = ['Overview', 'CPU', 'Memory', 'Storage', 'Network', 'Processes', 'Services', 'Endpoints', 'Alerts', 'Security', 'System']
+const tabs = ['Overview', 'CPU', 'Memory', 'Storage', 'Network', 'Processes', 'Services', 'Endpoints', 'Alerts', 'Security', 'Control', 'System']
 
 const charts: Record<string, [string, string[], Unit][]> = {
   Overview: [['CPU usage', ['cpu.usage'], 'percent'], ['Memory usage', ['memory.usage'], 'percent'], ['Disk usage', ['disk.usage'], 'percent'], ['Network traffic', ['net.rx', 'net.tx'], 'rate']],
@@ -39,7 +40,7 @@ export function ServerDetail({ id, canWrite }: { id: string; canWrite: boolean }
     <Page title={s.name} actions={<><LiveBadge stamp={s} />{charts[tab] && <RangePicker value={range} onChange={setRange} />}</>}>
       <div className="flex flex-wrap items-center gap-3"><Status value={s.status} /><span className="muted">Last heartbeat {when(s.last_heartbeat_at)}</span></div>
       <nav className="flex gap-1 overflow-x-auto" aria-label="Sections">
-        {tabs.map((t) => <button key={t} aria-current={t === tab ? 'page' : undefined} className={'btn' + (t === tab ? ' btn-primary' : '')} onClick={() => setTab(t)}>{t}</button>)}
+        {tabs.filter((t) => t !== 'Control' || canWrite).map((t) => <button key={t} aria-current={t === tab ? 'page' : undefined} className={'btn' + (t === tab ? ' btn-primary' : '')} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
       {tab === 'Overview' && <div className="grid gap-3 sm:grid-cols-3">
@@ -104,6 +105,7 @@ export function ServerDetail({ id, canWrite }: { id: string; canWrite: boolean }
       {tab === 'Endpoints' && <Endpoints server={s.id} canWrite={canWrite} />}
       {tab === 'Alerts' && <AlertTable query={`state=all&server=${id}`} canWrite={canWrite} />}
       {tab === 'Security' && <div className="panel p-3"><HealthPanel health={s.health} /></div>}
+      {tab === 'Control' && <ControlPanel id={s.id} ip={s.ip} />}
       {tab === 'System' && <Facts items={[['Hostname', sys.hostname], ['Operating system', sys.os], ['Kernel', sys.kernel], ['Architecture', sys.arch],
         ['Uptime', duration(s.uptime)], ['Boot time', sys.boot_time && when(new Date(sys.boot_time * 1000).toISOString())], ['IP addresses', sys.ips?.join(', ')],
         ['CPU model', sys.cpu_model], ['CPU cores', sys.cores], ['RAM', bytes(sys.memory_total)], ['Storage', bytes(s.storage_bytes)],

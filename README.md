@@ -116,3 +116,9 @@ reports this at start and every 10 minutes, without root and without database cr
   token needed) to get that group.
 - Not covered: database internals (slow queries, replication), custom iptables rules, malware scanning,
   and alert rules for these checks.
+
+## Server control
+
+The **Control** page (and each server's Control tab) copies ready-made `ssh` commands to start, stop,
+restart and inspect Docker containers and services, and for performance, security and maintenance.
+The dashboard runs nothing itself. App names you add are kept in your browser only.
