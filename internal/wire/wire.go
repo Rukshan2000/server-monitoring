@@ -117,7 +117,19 @@ type Batch struct {
 	// Services holds the current state of the units the server asked about.
 	Services []ServiceStatus `json:"services,omitempty"`
 	Health   *Health         `json:"health,omitempty"` // sent at start and then every few minutes
+	Logins   []Login         `json:"logins,omitempty"` // successful SSH logins since the last batch
 }
+
+// Login is one accepted SSH login.
+type Login struct {
+	At     time.Time `json:"at"`
+	User   string    `json:"user"`
+	IP     string    `json:"ip"`
+	Method string    `json:"method"`
+	Key    string    `json:"key,omitempty"` // public key fingerprint
+}
+
+const MaxLogins = 50
 
 // Health is the security and database state of a host. Empty strings and null mean
 // the agent could not determine the value, which is not the same as "fine".

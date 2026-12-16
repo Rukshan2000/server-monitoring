@@ -122,3 +122,7 @@ reports this at start and every 10 minutes, without root and without database cr
 The **Control** page (and each server's Control tab) copies ready-made `ssh` commands to start, stop,
 restart and inspect Docker containers and services, and for performance, security and maintenance.
 The dashboard runs nothing itself. App names you add are kept in your browser only.
+
+**SSH login notifications:** every accepted SSH login is sent to all enabled notification channels
+(whatever their severity filter) and listed in the Alert center. Needs agent 1.2.0 in the
+`systemd-journal` group, which the installer sets up.

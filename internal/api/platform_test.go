@@ -627,3 +627,24 @@ func TestKnownDownEndpoint(t *testing.T) {
 		t.Fatal("muted endpoint raised an alert")
 	}
 }
+
+func TestSSHLoginNotification(t *testing.T) {
+	e := newEnv(t)
+	id, _ := e.server(t, "s1")
+	e.exec(t, `INSERT INTO notification_channels (name, kind, min_severity, config_encrypted) VALUES ('c', 'telegram', 'critical', 'x')`)
+	body := `{"logins":[{"at":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","user":"root","ip":"203.0.113.5","method":"publickey"}]}`
+	for range 2 { // a retried batch must not notify twice
+		want(t, call(e.h, "POST", "/api/agent/metrics", body, nil, "Authorization", "Bearer s1"), 200)
+	}
+	if n := scalar[int64](t, e, `SELECT count(*) FROM alert_notifications`); n != 1 {
+		t.Fatal("notifications:", n)
+	}
+	w := call(e.h, "GET", "/api/alerts?state=all", "", e.viewer)
+	want(t, w, 200)
+	if !strings.Contains(w.Body.String(), "SSH login: root from 203.0.113.5") {
+		t.Fatal(w.Body.String())
+	}
+	if s := scalar[string](t, e, fmt.Sprintf(`SELECT status FROM server_overview WHERE id = %d`, id)); s != "online" {
+		t.Fatal("login changed the server status:", s)
+	}
+}

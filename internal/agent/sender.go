@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -83,8 +84,13 @@ type Sender struct {
 	// Health, when set, reports security and database state.
 	Health     func(context.Context) *wire.Health
 	healthSent time.Time
-	batch      int
-	units      []string // services the server wants watched
+	// Logins, when set, returns SSH logins after loginsSince, which is kept in LoginsFile
+	// so that logins during a restart are still reported.
+	Logins      func(context.Context, time.Time) []wire.Login
+	LoginsFile  string
+	loginsSince time.Time
+	batch       int
+	units       []string // services the server wants watched
 	// Interval receives the collection interval when the server changes it.
 	Interval chan time.Duration
 	interval time.Duration
@@ -109,6 +115,19 @@ func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
 	}
 	if s.Health != nil && time.Since(s.healthSent) >= healthEvery {
 		batch.Health = s.Health(ctx)
+	}
+	if s.Logins != nil {
+		if s.loginsSince.IsZero() {
+			s.loginsSince = time.Now()
+			if b, err := os.ReadFile(s.LoginsFile); err == nil {
+				if t, err := time.Parse(time.RFC3339Nano, string(b)); err == nil && time.Since(t) < 24*time.Hour {
+					s.loginsSince = t
+				}
+			} else if err := writeFile(s.LoginsFile, []byte(s.loginsSince.Format(time.RFC3339Nano))); err != nil {
+				slog.Warn("cannot remember login position", "err", err)
+			}
+		}
+		batch.Logins = s.Logins(ctx, s.loginsSince)
 	}
 	var res wire.IngestResponse
 	err = post(ctx, s.client, s.cfg.ServerURL+"/api/agent/metrics", s.cfg.Token, true, batch, &res)
@@ -137,6 +156,12 @@ func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
 		s.healthSent = time.Now()
 	}
 	s.queue.Remove(names)
+	if n := len(batch.Logins); n > 0 {
+		s.loginsSince = batch.Logins[n-1].At
+		if err := writeFile(s.LoginsFile, []byte(s.loginsSince.Format(time.RFC3339Nano))); err != nil {
+			slog.Warn("cannot remember login position", "err", err)
+		}
+	}
 	s.units = res.Services
 	if d := time.Duration(res.Interval) * time.Second; d >= 5*time.Second && d <= time.Hour && d != s.interval {
 		select {

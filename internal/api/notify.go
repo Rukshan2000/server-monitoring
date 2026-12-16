@@ -227,6 +227,9 @@ func (a *API) Notify(ctx context.Context) error {
 				state = "RECOVERED"
 			}
 			subject := "[" + state + "] " + strings.TrimSpace(p.Server+" "+p.Summary)
+			if p.Severity == "info" {
+				subject = "[LOGIN] " + p.Server
+			}
 			err = a.send(ctx, p.Channel, cfg, subject, p.Summary)
 		}
 		if err == nil {

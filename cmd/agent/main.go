@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -103,6 +104,8 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	sender.Health = agent.New().Health
+	sender.Logins = agent.Logins
+	sender.LoginsFile = filepath.Join(filepath.Dir(cfg.QueueDir), "logins.since")
 	wake := make(chan struct{}, 1)
 	done := make(chan struct{})
 	go func() {

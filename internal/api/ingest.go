@@ -151,6 +151,14 @@ func accept(batch *wire.Batch, now time.Time) ([]wire.Sample, error) {
 		len(h.Firewall)+len(h.SSHRootLogin)+len(h.SSHPasswordAuth) > 96) {
 		return nil, errTooLarge
 	}
+	if len(batch.Logins) > wire.MaxLogins {
+		return nil, errTooLarge
+	}
+	for _, l := range batch.Logins {
+		if len(l.User)+len(l.IP)+len(l.Method)+len(l.Key) > 300 {
+			return nil, errTooLarge
+		}
+	}
 	kept := make([]wire.Sample, 0, len(batch.Samples))
 	for _, s := range batch.Samples {
 		if len(s.Disks) > wire.MaxDevices || len(s.Net) > wire.MaxDevices || len(s.Processes) > wire.MaxProcesses || len(s.TCPStates) > 32 {
@@ -256,6 +264,11 @@ func (a *API) store(ctx context.Context, serverID int64, batch *wire.Batch) (wir
 		if _, err := tx.Exec(ctx, `UPDATE server_agents SET version = $2 WHERE server_id = $1 AND version <> $2`, serverID, batch.Version); err != nil {
 			return err
 		}
+		for _, l := range batch.Logins {
+			if err := recordLogin(ctx, tx, serverID, l); err != nil {
+				return err
+			}
+		}
 		for _, s := range batch.Services {
 			if _, err := tx.Exec(ctx, `INSERT INTO service_status
 				SELECT id, now(), $3, $4, $5, $6 FROM service_monitors WHERE server_id = $1 AND unit = $2
@@ -275,4 +288,26 @@ func (a *API) store(ctx context.Context, serverID int64, batch *wire.Batch) (wir
 		return err
 	})
 	return res, err
+}
+
+// recordLogin stores an SSH login as an already closed event, so that it appears in the alert
+// history without changing the server's status, and tells every enabled channel about it.
+func recordLogin(ctx context.Context, tx pgx.Tx, serverID int64, l wire.Login) error {
+	if age := time.Since(l.At); age > 24*time.Hour || age < -maxSkew {
+		return nil
+	}
+	summary := "SSH login: " + l.User + " from " + l.IP + " (" + l.Method + ") at " + l.At.UTC().Format("2006-01-02 15:04:05 UTC")
+	if l.Key != "" {
+		summary += ", key " + l.Key
+	}
+	// The exact time identifies the login, so a retried batch is not reported twice.
+	series := l.At.UTC().Format(time.RFC3339Nano)
+	_, err := tx.Exec(ctx, `WITH added AS (
+		INSERT INTO alert_events (server_id, series, severity, summary, resolved_at)
+		SELECT $1, $2, 'info', $3, now()
+		WHERE NOT EXISTS (SELECT 1 FROM alert_events WHERE server_id = $1 AND series = $2 AND rule_id IS NULL)
+		RETURNING id)
+		INSERT INTO alert_notifications (event_id, channel_id, kind)
+		SELECT added.id, c.id, 'firing' FROM added, notification_channels c WHERE c.enabled`, serverID, series, summary)
+	return err
 }
