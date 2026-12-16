@@ -116,8 +116,16 @@ func TestRollupHistoryAndLateData(t *testing.T) {
 	if n := scalar[int](t, e, `SELECT count(*)::int FROM rollup_dirty`); n != 0 {
 		t.Fatal("still dirty")
 	}
+	var byServer []series
+	e.get(t, "/api/overview/history?range=1h&by=server", &byServer)
+	if len(byServer) == 0 || byServer[0].Series != "s1" {
+		t.Fatalf("per-server history: %+v", byServer)
+	}
 	for r := range windows {
 		var out []series
+		if r == "5m" {
+			continue // the samples here are 10 minutes old
+		}
 		e.get(t, "/api/servers/"+strconv.FormatInt(id, 10)+"/history?metric=cpu.usage,disk.usage&range="+r, &out)
 		if len(out) != 2 || out[0].Metric != "cpu.usage" || out[1].Series != "/" || len(out[0].Points) == 0 || out[1].Points[0][1] != 90 {
 			t.Fatalf("range %s: %+v", r, out)

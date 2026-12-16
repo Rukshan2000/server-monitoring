@@ -36,7 +36,7 @@ export function useData<T = any>(path: string | null, live = true) {
     reload()
     if (!live) return
     let timer: number | undefined
-    const onLive = () => { timer ??= window.setTimeout(() => { timer = undefined; reload() }, 4000) }
+    const onLive = () => { timer ??= window.setTimeout(() => { timer = undefined; reload() }, 1500) }
     const slow = window.setInterval(reload, 60000) // in case events are missed
     addEventListener('live', onLive)
     return () => { removeEventListener('live', onLive); clearTimeout(timer); clearInterval(slow) }

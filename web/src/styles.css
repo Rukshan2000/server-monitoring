@@ -29,3 +29,10 @@ td { font-variant-numeric: tabular-nums; }
 .legend th, .legend td { padding: 2px 8px; border: 0; }
 .legend th:not(:first-child), .legend td:not(:first-child) { text-align: right; width: 1%; }
 .u-select { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.arc { transition: stroke-dasharray 0.6s ease, stroke-dashoffset 0.6s ease; }
+.bar { transition: width 0.6s ease; }
+.pulse { animation: pulse 2s infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+.card { border-top: 3px solid var(--state); transition: transform 0.15s, box-shadow 0.15s; }
+.card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px color-mix(in srgb, var(--state) 22%, transparent); }
+@media (prefers-reduced-motion: reduce) { .arc, .bar, .card { transition: none; } .pulse { animation: none; } }

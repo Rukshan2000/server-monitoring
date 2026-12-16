@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import uPlot from 'uplot'
 import { bytes, useData } from './lib'
 
-export const ranges = ['15m', '1h', '6h', '24h', '7d', '30d']
+export const ranges = ['5m', '15m', '1h', '6h', '24h', '7d', '30d']
 
 export function RangePicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
