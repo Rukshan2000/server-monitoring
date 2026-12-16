@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { History, RangePicker } from '../charts'
 import { Row, useData, when } from '../lib'
 import { Field, Modal, Page, Status, Table, useEditor } from '../ui'
+import { Bars, Donut } from '../visuals'
 
 const serverOptions = (rows?: Row[]): [number, string][] => rows?.map((s) => [s.id, s.name]) ?? []
 
@@ -33,11 +34,48 @@ export function Services({ server, canWrite }: { server?: number; canWrite: bool
     : <Page title="Service monitoring" actions={canWrite && editor.add}>{table}</Page>
 }
 
+const state = (e: Row) => !e.enabled || e.up == null ? 'pending' : e.up ? 'up' : 'down'
+const rank: Record<string, number> = { down: 0, up: 1, pending: 2 }
+const certDays = (e: Row) => e.cert_expires_at ? Math.floor((Date.parse(e.cert_expires_at) - Date.now()) / 86400000) : null
+// Missing values sort last.
+const sorts: Record<string, [string, (e: Row) => number]> = {
+  down: ['Down first', (e) => rank[state(e)]],
+  slow: ['Slowest first', (e) => -(e.response_ms ?? -1)],
+  uptime: ['Lowest uptime first', (e) => e.uptime ?? 101],
+  cert: ['Certificate expiring first', (e) => certDays(e) ?? 1e9],
+  name: ['Name', () => 0],
+}
+
+/** One bar per recent check: height is response time, red is a failed check. */
+function Checks({ recent }: { recent?: Row[] | null }) {
+  if (!recent) return <div className="muted h-10 text-xs">waiting for the first check…</div>
+  const top = Math.max(...recent.map((c) => c.ms ?? 0), 1)
+  return (
+    <svg viewBox="0 0 160 40" preserveAspectRatio="none" className="h-10 w-full" role="img"
+      aria-label={`${recent.filter((c) => !c.up).length} of the last ${recent.length} checks failed`}>
+      {recent.map((c, i) => {
+        const h = c.up ? Math.max(3, (40 * (c.ms ?? 0)) / top) : 40
+        return <rect key={i} x={(40 - recent.length + i) * 4} y={40 - h} width="3" height={h} fill={c.up ? 'var(--good)' : 'var(--crit)'} />
+      })}
+    </svg>
+  )
+}
+
 export function Endpoints({ server, canWrite }: { server?: number; canWrite: boolean }) {
   const list = useData<Row[]>(`/endpoints${server ? `?server=${server}` : ''}`)
   const servers = useData<{ items: Row[] }>('/servers?size=500', false)
   const [shown, setShown] = useState<Row | null>(null)
   const [range, setRange] = useState('1h')
+  const [search, setSearch] = useState('')
+  const [only, setOnly] = useState('all')
+  const [sort, setSort] = useState('down')
+  const [view, setView] = useState('cards')
+  const all = list.data ?? []
+  const count = (s: string) => all.filter((e) => state(e) === s).length
+  const q = search.trim().toLowerCase()
+  const rows = all
+    .filter((e) => (only === 'all' || state(e) === only) && `${e.name} ${e.target}`.toLowerCase().includes(q))
+    .sort((a, b) => sorts[sort][1](a) - sorts[sort][1](b) || a.name.localeCompare(b.name))
   const fields: Field[] = [
     { name: 'name', label: 'Name' },
     { name: 'kind', label: 'Type', options: [['http', 'HTTP / HTTPS'], ['tcp', 'TCP port']] },
@@ -50,17 +88,54 @@ export function Endpoints({ server, canWrite }: { server?: number; canWrite: boo
   const editor = useEditor('/endpoints', fields, list.reload, { server_id: server, kind: 'http', interval_seconds: 60, timeout_ms: 5000, enabled: true })
   const table = (
     <>
-      <Table rows={list.data} error={list.error} empty="No endpoints monitored." columns={[
+      {!server && all.length > 0 && <div className="grid gap-3 lg:grid-cols-2">
+        <Donut title="Availability now" center={`${count('up')}/${all.length}`} sub="up" slices={[
+          { label: 'Up', value: count('up'), color: 'var(--good)' }, { label: 'Down', value: count('down'), color: 'var(--crit)' },
+          { label: 'Pending', value: count('pending'), color: 'var(--line)' }]} />
+        <Bars title="Slowest responses" format={(v) => `${Math.round(v)} ms`}
+          rows={all.filter((e) => e.up).sort((a, b) => b.response_ms - a.response_ms).slice(0, 6).map((e) => ({ label: e.name, value: e.response_ms }))} />
+      </div>}
+      <div className="flex flex-wrap items-center gap-2">
+        {['all', 'down', 'up', 'pending'].map((s) => <button key={s} aria-pressed={only === s} className={'btn' + (only === s ? ' btn-primary' : '')}
+          onClick={() => setOnly(s)}>{s[0].toUpperCase() + s.slice(1)} ({s === 'all' ? all.length : count(s)})</button>)}
+        <input type="search" aria-label="Search endpoints" placeholder="Search name or address" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <select aria-label="Sort endpoints" value={sort} onChange={(e) => setSort(e.target.value)}>
+          {Object.entries(sorts).map(([k, [label]]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+        <button className="btn ml-auto" onClick={() => setView(view === 'cards' ? 'table' : 'cards')}>{view === 'cards' ? 'Show table' : 'Show cards'}</button>
+      </div>
+      {list.error && <p role="alert">{list.error}</p>}
+      {all.length > 0 && !rows.length && <p className="muted">No endpoints match.</p>}
+      {view === 'cards' && rows.length > 0 ? <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {rows.map((e) => {
+          const days = certDays(e)
+          return (
+            <li key={e.id} className="panel min-w-0 space-y-2 p-3" style={state(e) === 'down' ? { borderColor: 'var(--crit)' } : undefined}>
+              <div className="flex items-center gap-2">
+                <button className="mr-auto truncate font-semibold underline" title={e.target} onClick={() => setShown(e)}>{e.name}</button>
+                <span className="whitespace-nowrap"><Status value={state(e)} /></span>
+              </div>
+              <Checks recent={e.recent} />
+              <p className="muted text-xs">
+                {e.response_ms == null ? '–' : `${Math.round(e.response_ms)} ms`} · HTTP {e.status_code ?? '–'} · {e.uptime == null ? '–' : `${Number(e.uptime).toFixed(1)}%`} up (24h)
+                {days != null && <> · cert {days}d</>}
+              </p>
+              {state(e) === 'down' && e.error && <p className="truncate text-xs" title={e.error}>{e.error}</p>}
+              {canWrite && editor.actions(e)}
+            </li>
+          )
+        })}
+      </ul> : (view === 'table' || !all.length) && <Table rows={list.data && rows} empty="No endpoints monitored." columns={[
         ['Name', (e) => <button className="underline" onClick={() => setShown(e)}>{e.name}</button>],
         ['Target', (e) => e.target],
-        ['State', (e) => <Status value={!e.enabled || e.up == null ? 'pending' : e.up ? 'up' : 'down'} />],
+        ['State', (e) => <Status value={state(e)} />],
         ['HTTP status', (e) => e.status_code ?? '–'],
         ['Response time', (e) => e.response_ms == null ? '–' : `${Math.round(e.response_ms)} ms`],
         ['Certificate expires', (e) => e.cert_expires_at ? new Date(e.cert_expires_at).toLocaleDateString() : '–'],
         ['Error', (e) => <span title={e.error}>{e.error?.slice(0, 60) ?? ''}</span>],
         ['Checked', (e) => when(e.ts)],
         ['', (e) => canWrite && editor.actions(e)],
-      ]} />
+      ]} />}
       {editor.dialog}
       {shown && (
         <Modal title={shown.name} onClose={() => setShown(null)}>

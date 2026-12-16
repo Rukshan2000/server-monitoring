@@ -67,7 +67,10 @@ var errTooMany = errors.New("too many services on this server")
 
 func (a *API) listEndpoints(w http.ResponseWriter, r *http.Request, _ user) {
 	server, _ := strconv.ParseInt(r.URL.Query().Get("server"), 10, 64)
-	a.queryJSON(w, r, `SELECT m.*, s.name AS server, r.ts, r.up, r.response_ms, r.status_code, r.cert_expires_at, r.error
+	a.queryJSON(w, r, `SELECT m.*, s.name AS server, r.ts, r.up, r.response_ms, r.status_code, r.cert_expires_at, r.error,
+		(SELECT json_agg(json_build_object('up', h.up, 'ms', h.response_ms) ORDER BY h.ts) FROM
+			(SELECT ts, up, response_ms FROM endpoint_results WHERE monitor_id = m.id ORDER BY ts DESC LIMIT 40) h) AS recent,
+		(SELECT 100.0 * avg(up::int) FROM endpoint_results WHERE monitor_id = m.id AND ts > now() - interval '24 hours') AS uptime
 		FROM endpoint_monitors m LEFT JOIN servers s ON s.id = m.server_id
 		LEFT JOIN LATERAL (SELECT * FROM endpoint_results WHERE monitor_id = m.id AND ts > now() - interval '2 days' ORDER BY ts DESC LIMIT 1) r ON true
 		WHERE $1 = 0 OR m.server_id = $1 ORDER BY m.name`, server)
