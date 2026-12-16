@@ -598,3 +598,32 @@ func TestHealthReport(t *testing.T) {
 	}
 	want(t, call(e.h, "GET", "/api/health", "", nil), 401)
 }
+
+func TestKnownDownEndpoint(t *testing.T) {
+	e := newEnv(t)
+	id, _ := e.server(t, "s1")
+	e.exec(t, `INSERT INTO endpoint_monitors (server_id, name, kind, target) VALUES ($1, 'app', 'tcp', 'example.com:1')`, id)
+	monitor := scalar[int64](t, e, `SELECT id FROM endpoint_monitors WHERE name = 'app'`)
+	e.exec(t, `INSERT INTO alert_events (rule_id, server_id, series, severity, summary, value)
+		SELECT id, $1, 'app', 'critical', 'down', 0 FROM alert_rules WHERE metric = 'endpoint.up' LIMIT 1`, id)
+	open := func() int64 {
+		return scalar[int64](t, e, `SELECT count(*) FROM alert_events WHERE resolved_at IS NULL`)
+	}
+	path := fmt.Sprintf("/api/endpoints/%d/known-down", monitor)
+	want(t, call(e.h, "PUT", path, `{"known_down":true}`, e.viewer), 403)
+	if open() != 1 {
+		t.Fatal("alert not open")
+	}
+	want(t, call(e.h, "PUT", path, `{"known_down":true}`, e.operator), 204)
+	if open() != 0 {
+		t.Fatal("alert still open")
+	}
+	if err := e.ensurePartitions(context.Background(), time.Now(), []string{"endpoint_results"}); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `INSERT INTO endpoint_results (monitor_id, ts, up) VALUES ($1, now(), false)`, monitor)
+	e.evaluate(t, time.Now())
+	if open() != 0 {
+		t.Fatal("muted endpoint raised an alert")
+	}
+}

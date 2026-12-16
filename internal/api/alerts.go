@@ -76,7 +76,7 @@ func (a *API) readings(ctx context.Context, ru rule) ([]reading, error) {
 			LEFT JOIN servers s ON s.id = m.server_id
 			CROSS JOIN LATERAL (SELECT ` + column + ` AS v FROM endpoint_results WHERE monitor_id = m.id
 				AND ts > now() - make_interval(secs => 2 * m.interval_seconds + 60) ORDER BY ts DESC LIMIT 1) r
-			WHERE m.enabled AND r.v IS NOT NULL` + scope
+			WHERE m.enabled AND NOT m.known_down AND r.v IS NOT NULL` + scope
 	default:
 		// "Continuously over the threshold" means even the best value since the last look breaches it.
 		agg := "(array_agg(value ORDER BY ts DESC))[1]"

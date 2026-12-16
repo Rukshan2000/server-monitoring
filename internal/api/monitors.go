@@ -89,6 +89,39 @@ func validTarget(kind, target string) bool {
 	return false
 }
 
+// setKnownDown mutes or unmutes an endpoint. Muting closes its open alerts at once,
+// so that the server it belongs to no longer shows them.
+func (a *API) setKnownDown(w http.ResponseWriter, r *http.Request, u user) {
+	var in struct {
+		KnownDown bool `json:"known_down"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	action := "endpoint.monitor"
+	if in.KnownDown {
+		action = "endpoint.known_down"
+	}
+	a.change(w, r, u, action, func(ctx context.Context, tx pgx.Tx) (string, any, error) {
+		id, err := pathID(r)
+		if err != nil {
+			return "", nil, err
+		}
+		var name string
+		var server *int64
+		if err := tx.QueryRow(ctx, `UPDATE endpoint_monitors SET known_down = $2 WHERE id = $1 RETURNING name, server_id`,
+			id, in.KnownDown).Scan(&name, &server); err != nil {
+			return "", nil, err
+		}
+		if in.KnownDown {
+			_, err = tx.Exec(ctx, `UPDATE alert_events e SET resolved_at = now() FROM alert_rules r
+				WHERE r.id = e.rule_id AND r.metric LIKE 'endpoint.%' AND e.resolved_at IS NULL
+				AND e.series = $1 AND e.server_id IS NOT DISTINCT FROM $2`, name, server)
+		}
+		return name, nil, err
+	})
+}
+
 func (a *API) saveEndpoint(w http.ResponseWriter, r *http.Request, u user) {
 	var in struct {
 		ServerID *int64 `json:"server_id"`

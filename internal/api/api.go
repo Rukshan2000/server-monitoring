@@ -91,6 +91,7 @@ func (a *API) Handler() http.Handler {
 	read("GET /api/endpoints/{id}/history", a.endpointHistory)
 	write("POST /api/endpoints", a.saveEndpoint)
 	write("PUT /api/endpoints/{id}", a.saveEndpoint)
+	write("PUT /api/endpoints/{id}/known-down", a.setKnownDown)
 	write("DELETE /api/endpoints/{id}", a.deleteByID("endpoint_monitors", "endpoint.delete"))
 
 	read("GET /api/settings", a.getSettings)

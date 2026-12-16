@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { History, RangePicker } from '../charts'
-import { Row, useData, when } from '../lib'
+import { api, Row, useData, when } from '../lib'
 import { Field, Modal, Page, Status, Table, useEditor } from '../ui'
 import { Bars, Donut } from '../visuals'
 
@@ -34,8 +34,8 @@ export function Services({ server, canWrite }: { server?: number; canWrite: bool
     : <Page title="Service monitoring" actions={canWrite && editor.add}>{table}</Page>
 }
 
-const state = (e: Row) => !e.enabled || e.up == null ? 'pending' : e.up ? 'up' : 'down'
-const rank: Record<string, number> = { down: 0, up: 1, pending: 2 }
+const state = (e: Row) => e.known_down && !e.up ? 'known down' : !e.enabled || e.up == null ? 'pending' : e.up ? 'up' : 'down'
+const rank: Record<string, number> = { down: 0, up: 1, pending: 2, 'known down': 3 }
 const certDays = (e: Row) => e.cert_expires_at ? Math.floor((Date.parse(e.cert_expires_at) - Date.now()) / 86400000) : null
 // Missing values sort last.
 const sorts: Record<string, [string, (e: Row) => number]> = {
@@ -76,6 +76,17 @@ export function Endpoints({ server, canWrite }: { server?: number; canWrite: boo
   const rows = all
     .filter((e) => (only === 'all' || state(e) === only) && `${e.name} ${e.target}`.toLowerCase().includes(q))
     .sort((a, b) => sorts[sort][1](a) - sorts[sort][1](b) || a.name.localeCompare(b.name))
+  const mark = async (e: Row) => {
+    try {
+      await api(`/endpoints/${e.id}/known-down`, 'PUT', { known_down: !e.known_down })
+      list.reload()
+    } catch (err) {
+      alert(String(err))
+    }
+  }
+  const knownButton = (e: Row) => <button className="btn" onClick={() => mark(e)}
+    title={e.known_down ? 'Raise alerts for this endpoint again' : 'Down on purpose: stop alerts and ignore it in the server status'}>
+    {e.known_down ? 'Alert again' : 'Mark known down'}</button>
   const fields: Field[] = [
     { name: 'name', label: 'Name' },
     { name: 'kind', label: 'Type', options: [['http', 'HTTP / HTTPS'], ['tcp', 'TCP port']] },
@@ -91,12 +102,13 @@ export function Endpoints({ server, canWrite }: { server?: number; canWrite: boo
       {!server && all.length > 0 && <div className="grid gap-3 lg:grid-cols-2">
         <Donut title="Availability now" center={`${count('up')}/${all.length}`} sub="up" slices={[
           { label: 'Up', value: count('up'), color: 'var(--good)' }, { label: 'Down', value: count('down'), color: 'var(--crit)' },
+          { label: 'Known down', value: count('known down'), color: 'var(--muted)' },
           { label: 'Pending', value: count('pending'), color: 'var(--line)' }]} />
         <Bars title="Slowest responses" format={(v) => `${Math.round(v)} ms`}
           rows={all.filter((e) => e.up).sort((a, b) => b.response_ms - a.response_ms).slice(0, 6).map((e) => ({ label: e.name, value: e.response_ms }))} />
       </div>}
       <div className="flex flex-wrap items-center gap-2">
-        {['all', 'down', 'up', 'pending'].map((s) => <button key={s} aria-pressed={only === s} className={'btn' + (only === s ? ' btn-primary' : '')}
+        {['all', 'down', 'known down', 'up', 'pending'].map((s) => <button key={s} aria-pressed={only === s} className={'btn' + (only === s ? ' btn-primary' : '')}
           onClick={() => setOnly(s)}>{s[0].toUpperCase() + s.slice(1)} ({s === 'all' ? all.length : count(s)})</button>)}
         <input type="search" aria-label="Search endpoints" placeholder="Search name or address" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select aria-label="Sort endpoints" value={sort} onChange={(e) => setSort(e.target.value)}>
@@ -121,7 +133,8 @@ export function Endpoints({ server, canWrite }: { server?: number; canWrite: boo
                 {days != null && <> · cert {days}d</>}
               </p>
               {state(e) === 'down' && e.error && <p className="truncate text-xs" title={e.error}>{e.error}</p>}
-              {canWrite && editor.actions(e)}
+              {e.known_down && state(e) !== 'known down' && <p className="muted text-xs">Alerts are off for this endpoint.</p>}
+              {canWrite && <div className="flex flex-wrap items-center gap-2">{(state(e) === 'down' || e.known_down) && knownButton(e)}{editor.actions(e)}</div>}
             </li>
           )
         })}
@@ -134,7 +147,7 @@ export function Endpoints({ server, canWrite }: { server?: number; canWrite: boo
         ['Certificate expires', (e) => e.cert_expires_at ? new Date(e.cert_expires_at).toLocaleDateString() : '–'],
         ['Error', (e) => <span title={e.error}>{e.error?.slice(0, 60) ?? ''}</span>],
         ['Checked', (e) => when(e.ts)],
-        ['', (e) => canWrite && editor.actions(e)],
+        ['', (e) => canWrite && <div className="flex gap-2">{knownButton(e)}{editor.actions(e)}</div>],
       ]} />}
       {editor.dialog}
       {shown && (
