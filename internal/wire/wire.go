@@ -1,0 +1,92 @@
+// Package wire holds the types the agent sends to the server.
+// Sizes are bytes; *_usage, *_user and similar are percentages; counters are per-second rates.
+package wire
+
+import "time"
+
+type Sample struct {
+	TS            time.Time      `json:"ts"`
+	CPU           CPU            `json:"cpu"`
+	Memory        Memory         `json:"memory"`
+	Disks         []Disk         `json:"disks"`
+	Net           []Iface        `json:"net"`
+	TCPStates     map[string]int `json:"tcp_states"`
+	UptimeSeconds int64          `json:"uptime_seconds"`
+	ProcessCount  int            `json:"process_count"`
+	Processes     []Process      `json:"processes"` // top consumers only
+}
+
+type CPU struct {
+	Usage  float64 `json:"usage"`
+	User   float64 `json:"user"`
+	System float64 `json:"system"`
+	Idle   float64 `json:"idle"`
+	IOWait float64 `json:"iowait"`
+	Cores  int     `json:"cores"`
+	MHz    float64 `json:"mhz,omitempty"` // 0 when the kernel does not report it
+	Load1  float64 `json:"load1"`
+	Load5  float64 `json:"load5"`
+	Load15 float64 `json:"load15"`
+}
+
+type Memory struct {
+	Total     uint64 `json:"total"`
+	Used      uint64 `json:"used"` // total - available
+	Available uint64 `json:"available"`
+	Free      uint64 `json:"free"`
+	Cached    uint64 `json:"cached"`
+	Buffers   uint64 `json:"buffers"`
+	SwapTotal uint64 `json:"swap_total"`
+	SwapUsed  uint64 `json:"swap_used"`
+}
+
+type Disk struct {
+	Mount       string  `json:"mount"`
+	Device      string  `json:"device"`
+	FSType      string  `json:"fstype"`
+	Total       uint64  `json:"total_bytes"`
+	Used        uint64  `json:"used_bytes"`
+	Free        uint64  `json:"free_bytes"` // available to unprivileged users
+	InodesTotal uint64  `json:"inodes_total"`
+	InodesUsed  uint64  `json:"inodes_used"`
+	ReadOps     float64 `json:"read_ops"`
+	WriteOps    float64 `json:"write_ops"`
+	ReadBytes   float64 `json:"read_bytes"`
+	WriteBytes  float64 `json:"write_bytes"`
+	IOUtil      float64 `json:"io_util"`
+}
+
+type Iface struct {
+	Name      string  `json:"iface"`
+	RxBytes   float64 `json:"rx_bytes"`
+	TxBytes   float64 `json:"tx_bytes"`
+	RxPackets float64 `json:"rx_packets"`
+	TxPackets float64 `json:"tx_packets"`
+	RxErrors  float64 `json:"rx_errors"`
+	TxErrors  float64 `json:"tx_errors"`
+	RxDropped float64 `json:"rx_dropped"`
+	TxDropped float64 `json:"tx_dropped"`
+}
+
+// Process deliberately has no command line or environment: those leak secrets.
+type Process struct {
+	PID           int     `json:"pid"`
+	Name          string  `json:"name"`
+	State         string  `json:"state"`
+	CPU           float64 `json:"cpu"` // percent of one core
+	RSS           uint64  `json:"rss"`
+	UptimeSeconds int64   `json:"uptime_seconds"`
+}
+
+type SystemInfo struct {
+	Hostname       string   `json:"hostname"`
+	OS             string   `json:"os"`
+	Kernel         string   `json:"kernel"`
+	Arch           string   `json:"arch"`
+	BootTime       int64    `json:"boot_time"`
+	IPs            []string `json:"ips"`
+	CPUModel       string   `json:"cpu_model,omitempty"`
+	Cores          int      `json:"cores"`
+	MemoryTotal    uint64   `json:"memory_total"`
+	Virtualization string   `json:"virtualization,omitempty"`
+}

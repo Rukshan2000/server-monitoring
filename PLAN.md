@@ -1,6 +1,6 @@
 # Server Monitoring Platform: Architecture and Plan
 
-Status: proposal, awaiting approval. No code written yet.
+Status: approved with the default decisions. Phases 1 to 3 done.
 
 ## 1. Repository analysis
 
@@ -77,7 +77,7 @@ Each phase ends with a runnable app, passing tests and updated docs.
 |---|---|---|
 | 1 | Analysis and this plan | Approved |
 | 2 | Schema, migrations, auth, RBAC, audit | Auth and authorization tests pass on real PostgreSQL |
-| 3 | Agent collectors | Parser tests on captured `/proc` fixtures; runs in a Linux container |
+| 3 | Agent collectors | Parser tests on `/proc` fixtures; runs in Linux containers |
 | 4 | Enrollment, ingest, disk queue, backoff | Server stopped and restarted with no gap or duplicate |
 | 5 | Rollups, retention, history API | Aggregation and partition-drop tests pass |
 | 6 | Overview and server inventory | Search, filter, sort, page, groups, tags work |
