@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,11 +18,14 @@ import (
 type API struct {
 	DB *pgxpool.Pool
 	// TrustProxy takes the client IP from X-Forwarded-For. Enable only behind a reverse proxy.
-	TrustProxy bool
-	logins     limiter
+	TrustProxy               bool
+	logins, enrolls, ingests limiter
+	slots                    chan struct{} // bounds concurrent ingests
+	partitions               sync.Map      // days whose partitions exist
 }
 
 func (a *API) Handler() http.Handler {
+	a.slots = make(chan struct{}, maxIngests)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("POST /api/login", a.login)
@@ -32,12 +36,22 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("POST /api/users", a.require("users.manage", a.createUser))
 	mux.Handle("PATCH /api/users/{id}", a.require("users.manage", a.updateUser))
 	mux.Handle("GET /api/audit", a.require("audit.read", a.listAudit))
+	mux.Handle("GET /api/servers", a.require("monitoring.read", a.listServers))
+	mux.Handle("POST /api/servers", a.require("monitoring.write", a.createServer))
+	mux.Handle("POST /api/servers/{id}/enrollment", a.require("monitoring.write", a.newEnrollment))
+	mux.Handle("POST /api/servers/{id}/revoke", a.require("monitoring.write", a.revokeAgent))
+	mux.HandleFunc("POST /api/agent/enroll", a.enroll)
+	mux.HandleFunc("POST /api/agent/metrics", a.ingest)
 
 	h := http.NewCrossOriginProtection().Handler(mux) // rejects cross-site writes (CSRF)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		limit := int64(64 << 10)
+		if r.URL.Path == "/api/agent/metrics" {
+			limit = maxCompressed
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		h.ServeHTTP(w, r)
 	})
 }

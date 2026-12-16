@@ -1,6 +1,6 @@
 # Server Monitoring Platform: Architecture and Plan
 
-Status: approved with the default decisions. Phases 1 to 3 done.
+Status: approved with the default decisions. Phases 1 to 4 done.
 
 ## 1. Repository analysis
 
@@ -47,7 +47,7 @@ Layout: `cmd/{server,agent}`, `internal/`, `migrations/`, `web/`, `deploy/`.
 
 Samples are **wide rows** (one row per host per interval, typed columns), not one row per metric. This cuts row count by roughly 30x. `metric_definitions` is the catalogue that alert rules and charts refer to.
 
-Writes use `COPY` in batches. A unique key on (server, timestamp, device) makes agent retries harmless.
+Each batch is written with one insert statement per table. A unique key on (server, timestamp, device) makes agent retries harmless.
 
 | Data | Default retention | Used for chart ranges |
 |---|---|---|

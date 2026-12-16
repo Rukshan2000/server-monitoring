@@ -90,3 +90,33 @@ type SystemInfo struct {
 	MemoryTotal    uint64   `json:"memory_total"`
 	Virtualization string   `json:"virtualization,omitempty"`
 }
+
+// Limits the server enforces on one ingest request.
+const (
+	MaxBatch     = 100
+	MaxDevices   = 256 // disks or interfaces per sample
+	MaxProcesses = 64
+)
+
+type EnrollRequest struct {
+	Token    string     `json:"token"` // single-use enrollment token
+	AgentUID string     `json:"agent_uid"`
+	Version  string     `json:"version"`
+	System   SystemInfo `json:"system"`
+}
+
+type EnrollResponse struct {
+	ServerID int64  `json:"server_id"`
+	Token    string `json:"token"` // long-lived agent token
+}
+
+type Batch struct {
+	Version string      `json:"version"`
+	System  *SystemInfo `json:"system,omitempty"` // sent at start and then hourly
+	Samples []Sample    `json:"samples"`
+}
+
+type IngestResponse struct {
+	Accepted int `json:"accepted"`
+	Skipped  int `json:"skipped"` // outside the accepted time range
+}

@@ -2,7 +2,7 @@
 
 Self-hosted monitoring for Linux servers. Design and phases: [PLAN.md](PLAN.md).
 
-**Status:** Phase 3 of 12. The server has authentication, roles and audit; the agent collects metrics but does not send them yet. No dashboard.
+**Status:** Phase 4 of 12. Agents enroll and send metrics, which are stored. No dashboard yet, and **old metrics are not deleted yet** (retention is Phase 5).
 
 ## Run
 
@@ -25,8 +25,35 @@ The server speaks plain HTTP. Put a TLS reverse proxy in front of it anywhere bu
 Linux only. Runs as an unprivileged user.
 
     GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o agent ./cmd/agent   # or arm64
-    ./agent -once            # system information and one sample
-    ./agent -interval 10s    # one JSON sample per line until stopped
+    ./agent once   # print system information and one sample; no server needed
+
+### Connect an agent
+
+1. Signed in as admin or operator, create a server: `POST /api/servers {"name":"web1"}`.
+   The reply holds an `enrollment_token`, valid for one hour and usable once.
+2. On the host, as the user that will run the agent:
+
+       MONITOR_TOKEN=<token> ./agent enroll -server https://monitor.example.com
+       ./agent run
+
+`enroll` writes `/etc/monitor-agent/config.json` (mode 0600, holds the agent token) and `run` keeps
+unsent samples in `/var/lib/monitor-agent/queue`. Both directories must be writable by that user;
+change them with `-config` and `-queue-dir`. The systemd unit and installer come in Phase 12.
+
+| `enroll` flag | Meaning | Default |
+|---|---|---|
+| `-interval` | Collection interval, 5s to 1h | `10s` |
+| `-ca-file` | Extra trusted CA, for a private certificate | |
+| `-insecure-http` | Allow plain HTTP to another host. Testing only | off |
+
+`timeout` (15s) and `queue_max` (8640 samples, 24 h at 10 s) can be edited in the config file.
+
+While the server is unreachable the agent queues samples and retries with growing delays, up to
+5 minutes. A full queue drops the oldest. The server stores samples up to 48 hours old, so longer
+outages lose data. Keep host clocks synchronised: samples over 5 minutes in the future are skipped.
+
+To rotate a token, `POST /api/servers/{id}/enrollment` and run `enroll` again; the old token stops
+working. To cut an agent off, `POST /api/servers/{id}/revoke`.
 
 It reports CPU, memory, disks, network, TCP states and the top processes by CPU and memory
 (names only, never command lines). Notes:
@@ -45,6 +72,10 @@ It reports CPU, memory, disks, network, TCP states and the top processes by CPU 
 | `GET /api/me`, `POST /api/me/password` | signed in |
 | `GET, POST /api/users`, `PATCH /api/users/{id}` | `users.manage` |
 | `GET /api/audit?before=<id>` | `audit.read` |
+| `GET /api/servers` | `monitoring.read` |
+| `POST /api/servers`, `POST /api/servers/{id}/enrollment`, `POST /api/servers/{id}/revoke` | `monitoring.write` |
+| `POST /api/agent/enroll` | enrollment token |
+| `POST /api/agent/metrics` | agent token |
 
 ## Test
 

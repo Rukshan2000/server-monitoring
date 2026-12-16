@@ -1,0 +1,183 @@
+package agent
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"strconv"
+	"time"
+
+	"monitor/internal/wire"
+)
+
+const (
+	minBackoff  = time.Second
+	maxBackoff  = 5 * time.Minute
+	systemEvery = time.Hour
+)
+
+type statusError struct {
+	code       int
+	message    string
+	retryAfter time.Duration
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("server returned %d %s", e.code, e.message) }
+
+func post(ctx context.Context, client *http.Client, url, token string, compress bool, in, out any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	if compress {
+		var buf bytes.Buffer
+		z := gzip.NewWriter(&buf)
+		z.Write(body)
+		if err := z.Close(); err != nil {
+			return err
+		}
+		body = buf.Bytes()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if compress {
+		req.Header.Set("Content-Encoding", "gzip")
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	reply := io.LimitReader(res.Body, 64<<10)
+	if res.StatusCode/100 != 2 {
+		var e struct{ Error string }
+		json.NewDecoder(reply).Decode(&e)
+		secs, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		return &statusError{res.StatusCode, e.Error, time.Duration(secs) * time.Second}
+	}
+	return json.NewDecoder(reply).Decode(out)
+}
+
+// Sender delivers queued samples to the server in order. A sample leaves the queue only
+// once the server has stored it (or has rejected it as invalid).
+type Sender struct {
+	cfg      Config
+	queue    *Queue
+	client   *http.Client
+	info     func() wire.SystemInfo
+	infoSent time.Time
+	batch    int
+}
+
+func NewSender(cfg Config, q *Queue, info func() wire.SystemInfo) (*Sender, error) {
+	client, err := cfg.httpClient()
+	return &Sender{cfg: cfg, queue: q, client: client, info: info, batch: wire.MaxBatch}, err
+}
+
+// Flush sends one batch. more reports whether further samples are waiting.
+func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
+	names, samples, err := s.queue.Peek(s.batch)
+	if err != nil || len(samples) == 0 {
+		return false, err
+	}
+	batch := wire.Batch{Version: Version, Samples: samples}
+	if time.Since(s.infoSent) >= systemEvery {
+		info := s.info()
+		batch.System = &info
+	}
+	var res wire.IngestResponse
+	err = post(ctx, s.client, s.cfg.ServerURL+"/api/agent/metrics", s.cfg.Token, true, batch, &res)
+	var status *statusError
+	if errors.As(err, &status) && (status.code == http.StatusBadRequest || status.code == http.StatusRequestEntityTooLarge) {
+		// Retrying the same bytes cannot succeed. Narrow down to the bad sample and drop only that one.
+		if len(samples) > 1 {
+			s.batch = 1
+			return true, nil
+		}
+		slog.Error("server rejected sample, discarding it", "ts", samples[0].TS, "err", err)
+		s.queue.Remove(names)
+		s.batch = wire.MaxBatch
+		return true, nil
+	}
+	if err != nil {
+		return true, err
+	}
+	if res.Skipped > 0 {
+		slog.Warn("server skipped samples that are too old or from the future; check the clock", "count", res.Skipped)
+	}
+	if batch.System != nil {
+		s.infoSent = time.Now()
+	}
+	s.queue.Remove(names)
+	full := len(samples) == s.batch
+	s.batch = min(wire.MaxBatch, s.batch*2)
+	return full, nil
+}
+
+// backoff doubles up to maxBackoff, with jitter so that agents do not reconnect in lockstep.
+func backoff(failures int) time.Duration {
+	d := maxBackoff
+	if failures < 10 {
+		d = min(d, minBackoff<<max(0, failures-1))
+	}
+	return d/2 + rand.N(d/2+1)
+}
+
+// Run flushes whenever wake fires, retrying with exponential backoff until ctx ends.
+func (s *Sender) Run(ctx context.Context, wake <-chan struct{}) {
+	failures := 0
+	for {
+		more, err := s.Flush(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		var wait <-chan time.Time
+		if err != nil {
+			failures++
+			delay := backoff(failures)
+			var status *statusError
+			if errors.As(err, &status) {
+				delay = max(delay, status.retryAfter)
+				if status.code == http.StatusUnauthorized {
+					delay = maxBackoff // revoked: keep the data and wait for re-enrollment
+				}
+			}
+			slog.Warn("send failed, will retry", "err", err, "in", delay.Round(time.Millisecond).String())
+			wait = time.After(delay)
+		} else {
+			if failures > 0 {
+				slog.Info("connection restored")
+			}
+			failures = 0
+			if more {
+				continue
+			}
+		}
+		if wait != nil { // backing off: new samples must not cut the delay short
+			select {
+			case <-ctx.Done():
+				return
+			case <-wait:
+			}
+		} else {
+			select {
+			case <-ctx.Done():
+				return
+			case <-wake:
+			}
+		}
+	}
+}
