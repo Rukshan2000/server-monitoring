@@ -163,7 +163,9 @@ func (s *Sender) Run(ctx context.Context, wake <-chan struct{}) {
 			delay := backoff(failures)
 			var status *statusError
 			if errors.As(err, &status) {
-				delay = max(delay, status.retryAfter)
+				if ra := status.retryAfter; ra > delay {
+					delay = ra + rand.N(ra/2+1) // spread out agents told the same thing
+				}
 				if status.code == http.StatusUnauthorized {
 					delay = maxBackoff // revoked: keep the data and wait for re-enrollment
 				}

@@ -1,6 +1,6 @@
 # Server Monitoring Platform: Architecture and Plan
 
-Status: approved with the default decisions. Phases 1 to 4 done.
+Status: approved with the default decisions. All 12 phases built and tested (see Known limits for what has not been verified).
 
 ## 1. Repository analysis
 
@@ -103,3 +103,6 @@ The 14 UI pages are spread over phases 6 to 10, with settings, users and audit U
 - If the central server is down, nothing alerts you to that. Use a second, independent check.
 - systemd behaviour cannot be verified on macOS or in a plain container. Phases 10 and 12 need a Linux VM.
 - Email, Telegram and Slack are tested against local fakes until you provide real credentials.
+- Verified only in containers on Docker Desktop. The installer was run on Debian 12 arm64; other distros, amd64 and physical hardware are untested.
+- Real SMTP, Telegram and Slack delivery and a public (Let's Encrypt) certificate are untested.
+- The dashboard has no automated tests.

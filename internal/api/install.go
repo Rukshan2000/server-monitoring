@@ -36,7 +36,7 @@ func (a *API) installRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { fail(w, http.StatusNotFound, "not found") })
 	if a.UI != nil {
 		if _, err := fs.Stat(a.UI, "index.html"); err == nil {
-			mux.Handle("GET /", http.FileServerFS(a.UI))
+			mux.Handle("/", http.FileServerFS(a.UI))
 		}
 	}
 }

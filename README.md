@@ -58,6 +58,10 @@ running one are installed.
 | Endpoint checks | Run from the monitoring server. Link-local and cloud metadata addresses are always refused; loopback unless `ALLOW_LOOPBACK_CHECKS=true` |
 | Roles | admin: everything. operator: servers, monitors, rules, maintenance. viewer: read only |
 
+**Disk space** for 300 servers: raw samples measured at about 1 GB per day (one disk and one interface
+each). Summaries are larger; expect very roughly 40 GB in total at default retention (an estimate, not
+measured). More disks or interfaces raise all of these.
+
 Limits: one server process (no high availability). "Unusual traffic" means a threshold you set, not
 anomaly detection. If the monitoring server itself is down nothing alerts you, so watch it from elsewhere.
 
@@ -92,7 +96,7 @@ The API is JSON under `/api`; routes and required permissions are listed in
     createdb monitor_test
     TEST_DATABASE_URL=postgres:///monitor_test go test ./...
 
-Without `TEST_DATABASE_URL` the database tests are skipped. Linux-only agent tests run in a container:
+Without `TEST_DATABASE_URL` the database tests are skipped. Add `LOADTEST=1 -run TestLoad -v ./internal/api` for the 300-server load test. Linux-only agent tests run in a container:
 
     GOOS=linux GOARCH=arm64 go test -c -o /tmp/agent.test ./internal/agent
     docker run --rm -v /tmp/agent.test:/t:ro debian:12 /t -test.v
