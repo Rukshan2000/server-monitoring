@@ -114,9 +114,22 @@ type Batch struct {
 	Version string      `json:"version"`
 	System  *SystemInfo `json:"system,omitempty"` // sent at start and then hourly
 	Samples []Sample    `json:"samples"`
+	// Services holds the current state of the units the server asked about.
+	Services []ServiceStatus `json:"services,omitempty"`
 }
 
 type IngestResponse struct {
 	Accepted int `json:"accepted"`
 	Skipped  int `json:"skipped"` // outside the accepted time range
+	// Settings the agent applies. Units are only ever passed to "systemctl show".
+	Interval int      `json:"interval_seconds"`
+	Services []string `json:"services"`
+}
+
+type ServiceStatus struct {
+	Unit         string     `json:"unit"`
+	ActiveState  string     `json:"active_state"`
+	SubState     string     `json:"sub_state"`
+	RestartCount *int       `json:"restart_count,omitempty"`
+	ChangedAt    *time.Time `json:"state_changed_at,omitempty"`
 }

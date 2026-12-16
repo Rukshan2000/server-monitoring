@@ -1,88 +1,98 @@
 # Server Monitoring Platform
 
-Self-hosted monitoring for Linux servers. Design and phases: [PLAN.md](PLAN.md).
+Self-hosted monitoring for Linux servers: our own agent, ingestion API, storage, alert engine,
+notifications and dashboard. No third-party monitoring software. Design: [PLAN.md](PLAN.md).
 
-**Status:** Phase 4 of 12. Agents enroll and send metrics, which are stored. No dashboard yet, and **old metrics are not deleted yet** (retention is Phase 5).
+## Deploy
 
-## Run
+On a host with Docker and a DNS name pointing at it (ports 80 and 443 open). Signing also needs
+Go 1.27+, on this host or wherever you keep the key.
 
-Needs Go 1.27+ and PostgreSQL 16.
+    mkdir -p ~/monitor-keys && go run ./cmd/release keygen ~/monitor-keys   # once; keep release.key offline
+    deploy/release.sh 1.0.0 ~/monitor-keys/release.key
+    cp deploy/.env.example deploy/.env    # then fill it in
+    docker compose -f deploy/compose.yaml up -d --build
 
-    createdb monitor
-    DATABASE_URL=postgres:///monitor ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='choose-a-long-one' go run ./cmd/server
+Caddy obtains the TLS certificate. Sign in at `https://<DOMAIN>` with the admin from `.env`,
+then remove `ADMIN_PASSWORD` from the file.
+
+**Back up** the database volume and `SECRET_KEY`.
+
+## Add a server
+
+Servers → Register server. Run the command shown on the host:
+
+    curl -fsSL https://<DOMAIN>/install.sh | sudo MONITOR_TOKEN=<token> bash
+
+Needs systemd, curl and OpenSSL 3, on amd64 or arm64. The script verifies the agent's signature,
+creates an unprivileged `monitor-agent` user, enrolls, installs the service and a daily update timer,
+and checks that data is arriving.
+
+The script itself is trusted as served. To avoid that, download and read it first, and pass your own
+copy of the public key: `sudo PUBKEY_FILE=release.pub MONITOR_TOKEN=<token> bash install.sh`.
+
+**Manual install:** copy the agent binary to `/usr/local/bin/monitor-agent`, then as a dedicated user
+that can write `/etc/monitor-agent` and `/var/lib/monitor-agent`:
+
+    MONITOR_TOKEN=<token> monitor-agent enroll -server https://<DOMAIN>
+    monitor-agent run
+
+**Uninstall:** `curl -fsSL https://<DOMAIN>/install.sh | sudo bash -s -- --uninstall`, then delete
+the server in the dashboard.
+
+**Update agents:** run `deploy/release.sh` with a higher version. Agents pick it up within a day, or
+at once with `sudo monitor-agent update`. Only releases signed with your key and newer than the
+running one are installed.
+
+**Rotate or cut off an agent:** Agents page.
+
+## How it behaves
+
+| Topic | Behaviour |
+|---|---|
+| Collection | Every 10 s by default; set globally in Settings or per server |
+| Outages | The agent queues 24 h on disk and resends. The server accepts samples up to 48 h old |
+| Retention | Raw 48 h, 1-minute summaries 14 days, 1-hour summaries 13 months (Settings) |
+| Alerts | Evaluated per rule interval; one open alert per rule, server and series. Restarting the server restarts "for N seconds" timers |
+| Notifications | Email, Telegram, Slack; retried up to 8 times with growing delays. Credentials are encrypted with `SECRET_KEY` |
+| Endpoint checks | Run from the monitoring server. Link-local and cloud metadata addresses are always refused; loopback unless `ALLOW_LOOPBACK_CHECKS=true` |
+| Roles | admin: everything. operator: servers, monitors, rules, maintenance. viewer: read only |
+
+Limits: one server process (no high availability). "Unusual traffic" means a threshold you set, not
+anomaly detection. If the monitoring server itself is down nothing alerts you, so watch it from elsewhere.
+
+## Server configuration
 
 | Variable | Meaning | Default |
 |---|---|---|
 | `DATABASE_URL` | PostgreSQL connection string | required |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | First admin; used only while there are no users | |
 | `LISTEN_ADDR` | Listen address | `127.0.0.1:8080` |
-| `TRUST_PROXY` | `true` behind a reverse proxy, so the real client IP is used | `false` |
+| `TRUST_PROXY` | Take client IPs from the reverse proxy | `false` |
+| `SECRET_KEY` | 32 bytes, base64; needed for notification channels | |
+| `PUBLIC_URL` | External URL, used by the installer | |
+| `AGENT_DIR` | Signed agent release (`deploy/release/`) | |
+| `ALLOW_LOOPBACK_CHECKS` | Let endpoint checks reach the server itself | `false` |
 
-The server speaks plain HTTP. Put a TLS reverse proxy in front of it anywhere but localhost.
+## Develop
 
-## Agent
+Needs Go 1.27+, Node 22 and PostgreSQL 16.
 
-Linux only. Runs as an unprivileged user.
+    (cd web && npm ci && npm run build)     # the dashboard is embedded in the server binary
+    createdb monitor
+    DATABASE_URL=postgres:///monitor ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='choose-a-long-one' go run ./cmd/server
 
-    GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o agent ./cmd/agent   # or arm64
-    ./agent once   # print system information and one sample; no server needed
+For live reload run `npm run dev` in `web/` (it proxies `/api` to port 8080).
 
-### Connect an agent
-
-1. Signed in as admin or operator, create a server: `POST /api/servers {"name":"web1"}`.
-   The reply holds an `enrollment_token`, valid for one hour and usable once.
-2. On the host, as the user that will run the agent:
-
-       MONITOR_TOKEN=<token> ./agent enroll -server https://monitor.example.com
-       ./agent run
-
-`enroll` writes `/etc/monitor-agent/config.json` (mode 0600, holds the agent token) and `run` keeps
-unsent samples in `/var/lib/monitor-agent/queue`. Both directories must be writable by that user;
-change them with `-config` and `-queue-dir`. The systemd unit and installer come in Phase 12.
-
-| `enroll` flag | Meaning | Default |
-|---|---|---|
-| `-interval` | Collection interval, 5s to 1h | `10s` |
-| `-ca-file` | Extra trusted CA, for a private certificate | |
-| `-insecure-http` | Allow plain HTTP to another host. Testing only | off |
-
-`timeout` (15s) and `queue_max` (8640 samples, 24 h at 10 s) can be edited in the config file.
-
-While the server is unreachable the agent queues samples and retries with growing delays, up to
-5 minutes. A full queue drops the oldest. The server stores samples up to 48 hours old, so longer
-outages lose data. Keep host clocks synchronised: samples over 5 minutes in the future are skipped.
-
-To rotate a token, `POST /api/servers/{id}/enrollment` and run `enroll` again; the old token stops
-working. To cut an agent off, `POST /api/servers/{id}/revoke`.
-
-It reports CPU, memory, disks, network, TCP states and the top processes by CPU and memory
-(names only, never command lines). Notes:
-
-- Disks: one entry per device. Network filesystems that stop responding are skipped after 2 s.
-- Network: loopback, `veth*` and interfaces that never carried traffic are omitted.
-- CPU frequency and model are empty where the kernel does not report them (many VMs and ARM boards).
-- Hosts that mount `/proc` with `hidepid` only show the agent its own processes.
-
-## API
-
-| Method and path | Permission |
-|---|---|
-| `GET /healthz` | none |
-| `POST /api/login`, `POST /api/logout` | none, signed in |
-| `GET /api/me`, `POST /api/me/password` | signed in |
-| `GET, POST /api/users`, `PATCH /api/users/{id}` | `users.manage` |
-| `GET /api/audit?before=<id>` | `audit.read` |
-| `GET /api/servers` | `monitoring.read` |
-| `POST /api/servers`, `POST /api/servers/{id}/enrollment`, `POST /api/servers/{id}/revoke` | `monitoring.write` |
-| `POST /api/agent/enroll` | enrollment token |
-| `POST /api/agent/metrics` | agent token |
+The API is JSON under `/api`; routes and required permissions are listed in
+[internal/api/api.go](internal/api/api.go).
 
 ## Test
 
     createdb monitor_test
     TEST_DATABASE_URL=postgres:///monitor_test go test ./...
 
-Without `TEST_DATABASE_URL` the database tests are skipped. The live collector test only runs on Linux:
+Without `TEST_DATABASE_URL` the database tests are skipped. Linux-only agent tests run in a container:
 
     GOOS=linux GOARCH=arm64 go test -c -o /tmp/agent.test ./internal/agent
     docker run --rm -v /tmp/agent.test:/t:ro debian:12 /t -test.v

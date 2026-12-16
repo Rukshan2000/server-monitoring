@@ -80,11 +80,16 @@ type Sender struct {
 	info     func() wire.SystemInfo
 	infoSent time.Time
 	batch    int
+	units    []string // services the server wants watched
+	// Interval receives the collection interval when the server changes it.
+	Interval chan time.Duration
+	interval time.Duration
 }
 
 func NewSender(cfg Config, q *Queue, info func() wire.SystemInfo) (*Sender, error) {
 	client, err := cfg.httpClient()
-	return &Sender{cfg: cfg, queue: q, client: client, info: info, batch: wire.MaxBatch}, err
+	return &Sender{cfg: cfg, queue: q, client: client, info: info, batch: wire.MaxBatch,
+		Interval: make(chan time.Duration, 1), interval: time.Duration(cfg.Interval)}, err
 }
 
 // Flush sends one batch. more reports whether further samples are waiting.
@@ -93,7 +98,7 @@ func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
 	if err != nil || len(samples) == 0 {
 		return false, err
 	}
-	batch := wire.Batch{Version: Version, Samples: samples}
+	batch := wire.Batch{Version: Version, Samples: samples, Services: ServiceStatuses(ctx, s.units)}
 	if time.Since(s.infoSent) >= systemEvery {
 		info := s.info()
 		batch.System = &info
@@ -122,6 +127,14 @@ func (s *Sender) Flush(ctx context.Context) (more bool, err error) {
 		s.infoSent = time.Now()
 	}
 	s.queue.Remove(names)
+	s.units = res.Services
+	if d := time.Duration(res.Interval) * time.Second; d >= 5*time.Second && d <= time.Hour && d != s.interval {
+		select {
+		case s.Interval <- d:
+			s.interval = d
+		default: // the previous change has not been applied yet
+		}
+	}
 	full := len(samples) == s.batch
 	s.batch = min(wire.MaxBatch, s.batch*2)
 	return full, nil

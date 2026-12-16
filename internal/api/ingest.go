@@ -135,6 +135,7 @@ func (a *API) ingest(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		internal(w, err)
 	default:
+		a.hub.publish("server", serverID)
 		reply(w, http.StatusOK, res)
 	}
 }
@@ -143,7 +144,7 @@ var errTooLarge = errors.New("batch exceeds limits")
 
 // accept validates sizes and drops samples outside the time range the server stores.
 func accept(batch *wire.Batch, now time.Time) ([]wire.Sample, error) {
-	if len(batch.Samples) > wire.MaxBatch || len(batch.Version) > 64 {
+	if len(batch.Samples) > wire.MaxBatch || len(batch.Version) > 64 || len(batch.Services) > maxServicesPerServer {
 		return nil, errTooLarge
 	}
 	kept := make([]wire.Sample, 0, len(batch.Samples))
@@ -197,11 +198,11 @@ func (a *API) store(ctx context.Context, serverID int64, batch *wire.Batch) (wir
 		return res, err
 	}
 	for _, s := range samples {
-		if err := a.ensurePartitions(ctx, s.TS); err != nil {
+		if err := a.ensurePartitions(ctx, s.TS, rawTables[:3]); err != nil {
 			return res, err
 		}
 	}
-	return res, pgx.BeginFunc(ctx, a.DB, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, a.DB, func(tx pgx.Tx) error {
 		if len(samples) > 0 {
 			raw, err := json.Marshal(samples)
 			if err != nil {
@@ -212,11 +213,24 @@ func (a *API) store(ctx context.Context, serverID int64, batch *wire.Batch) (wir
 					return err
 				}
 			}
-			latest := samples[0]
+			oldest, latest := samples[0], samples[0]
 			for _, s := range samples {
 				if s.TS.After(latest.TS) {
 					latest = s
 				}
+				if s.TS.Before(oldest.TS) {
+					oldest = s
+				}
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO rollup_dirty VALUES ($1, $2)
+				ON CONFLICT (server_id) DO UPDATE SET since = LEAST(rollup_dirty.since, excluded.since)`, serverID, oldest.TS); err != nil {
+				return err
+			}
+			current := latest
+			current.Processes = nil // kept in process_snapshots
+			if _, err := tx.Exec(ctx, `UPDATE servers SET latest = $2 WHERE id = $1
+				AND (latest IS NULL OR (latest->>'ts')::timestamptz < $3)`, serverID, current, latest.TS); err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO process_snapshots VALUES ($1, $2, $3)
 				ON CONFLICT (server_id) DO UPDATE SET ts = $2, processes = $3 WHERE process_snapshots.ts < $2`,
@@ -232,36 +246,23 @@ func (a *API) store(ctx context.Context, serverID int64, batch *wire.Batch) (wir
 		if _, err := tx.Exec(ctx, `UPDATE server_agents SET version = $2 WHERE server_id = $1 AND version <> $2`, serverID, batch.Version); err != nil {
 			return err
 		}
+		for _, s := range batch.Services {
+			if _, err := tx.Exec(ctx, `INSERT INTO service_status
+				SELECT id, now(), $3, $4, $5, $6 FROM service_monitors WHERE server_id = $1 AND unit = $2
+				ON CONFLICT (monitor_id) DO UPDATE SET ts = now(), active_state = $3, sub_state = $4, restart_count = $5, state_changed_at = $6`,
+				serverID, s.Unit, s.ActiveState, s.SubState, s.RestartCount, s.ChangedAt); err != nil {
+				return err
+			}
+		}
+		// Reply with what the agent should do from now on.
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT interval_seconds FROM monitoring_configs WHERE server_id = $1), default_interval),
+			ARRAY(SELECT unit FROM service_monitors WHERE server_id = $1 ORDER BY unit) FROM settings`,
+			serverID).Scan(&res.Interval, &res.Services); err != nil {
+			return err
+		}
 		// Server time, so agent clock skew cannot fake or hide a heartbeat.
 		_, err := tx.Exec(ctx, `UPDATE servers SET last_heartbeat_at = now() WHERE id = $1`, serverID)
 		return err
 	})
-}
-
-var sampleTables = []string{"host_samples", "disk_samples", "net_samples"}
-
-// ensurePartitions creates the daily partitions holding ts. Callers bound ts, so the number is bounded.
-func (a *API) ensurePartitions(ctx context.Context, ts time.Time) error {
-	day := ts.UTC().Truncate(24 * time.Hour)
-	if _, ok := a.partitions.Load(day); ok {
-		return nil
-	}
-	err := pgx.BeginFunc(ctx, a.DB, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(727003)`); err != nil {
-			return err
-		}
-		for _, table := range sampleTables {
-			// Only constants and a formatted time are interpolated: DDL takes no parameters.
-			if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS `+table+`_`+day.Format("20060102")+
-				` PARTITION OF `+table+` FOR VALUES FROM ('`+day.Format(time.RFC3339)+`') TO ('`+
-				day.Add(24*time.Hour).Format(time.RFC3339)+`')`); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err == nil {
-		a.partitions.Store(day, true)
-	}
-	return err
+	return res, err
 }

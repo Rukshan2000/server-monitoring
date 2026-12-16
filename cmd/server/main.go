@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 
 	"monitor/internal/api"
 	"monitor/internal/db"
+	"monitor/web"
 )
 
 func main() {
@@ -48,9 +51,27 @@ func run() error {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	a := &api.API{DB: pool, TrustProxy: os.Getenv("TRUST_PROXY") == "true"}
+	var key []byte
+	if v := os.Getenv("SECRET_KEY"); v != "" {
+		if key, err = base64.StdEncoding.DecodeString(v); err != nil || len(key) != 32 {
+			return errors.New("SECRET_KEY must be 32 bytes, base64 encoded (openssl rand -base64 32)")
+		}
+	}
+	a := &api.API{DB: pool, TrustProxy: os.Getenv("TRUST_PROXY") == "true", SecretKey: key,
+		AllowLoopbackChecks: os.Getenv("ALLOW_LOOPBACK_CHECKS") == "true",
+		PublicURL:           strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"), AgentDir: os.Getenv("AGENT_DIR"), UI: web.UI()}
+	jobs := make(chan struct{})
+	go func() {
+		defer close(jobs)
+		a.Run(ctx)
+	}()
+	defer func() {
+		stop()
+		<-jobs
+	}()
 	srv := &http.Server{Addr: addr, Handler: a.Handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv.RegisterOnShutdown(a.Close) // ends event streams
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	slog.Info("listening", "addr", addr)

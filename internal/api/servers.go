@@ -115,20 +115,3 @@ func (a *API) revokeAgent(w http.ResponseWriter, r *http.Request, u user) {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
-
-func (a *API) listServers(w http.ResponseWriter, r *http.Request, _ user) {
-	type row struct {
-		ID            int64      `json:"id"`
-		Name          string     `json:"name"`
-		AgentVersion  *string    `json:"agent_version"`
-		LastHeartbeat *time.Time `json:"last_heartbeat_at"`
-	}
-	rows, _ := a.DB.Query(r.Context(), `SELECT s.id, s.name, g.version, s.last_heartbeat_at
-		FROM servers s LEFT JOIN server_agents g ON g.server_id = s.id ORDER BY s.name`)
-	servers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[row])
-	if err != nil {
-		internal(w, err)
-		return
-	}
-	reply(w, http.StatusOK, servers)
-}

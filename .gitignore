@@ -4,3 +4,9 @@
 .env
 .DS_Store
 *.log
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+/deploy/release/
+/deploy/keys/
+*.key

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -39,8 +40,12 @@ func main() {
 		err = run(ctx, args)
 	case "once":
 		err = once()
+	case "update":
+		err = update(ctx, args)
+	case "version":
+		fmt.Println(agent.Version)
 	default:
-		fmt.Fprintln(os.Stderr, "usage: agent enroll|run|once [flags]")
+		fmt.Fprintln(os.Stderr, "usage: agent enroll|run|once|update|version [flags]")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -111,6 +116,9 @@ func run(ctx context.Context, args []string) error {
 	defer tick.Stop()
 	for {
 		select {
+		case d := <-sender.Interval:
+			slog.Info("interval changed by server", "interval", d.String())
+			tick.Reset(d)
 		case <-ctx.Done():
 			<-done
 			slog.Info("agent stopped")
@@ -132,6 +140,34 @@ func run(ctx context.Context, args []string) error {
 			}
 		}
 	}
+}
+
+// update installs a newer signed release. It runs as root from a timer, apart from the agent itself.
+func update(ctx context.Context, args []string) error {
+	f := flag.NewFlagSet("update", flag.ExitOnError)
+	path := f.String("config", defaultConfig, "config file")
+	keyPath := f.String("key", "/usr/local/share/monitor-agent/release.pub", "release public key, writable by root only")
+	f.Parse(args)
+	cfg, err := agent.LoadConfig(*path)
+	if err != nil {
+		return err
+	}
+	key, err := os.ReadFile(*keyPath)
+	if err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	updated, err := agent.Update(ctx, cfg, key, self)
+	if err != nil || !updated {
+		return err
+	}
+	slog.Info("updated, restarting")
+	return exec.CommandContext(ctx, "systemctl", "try-restart", "monitor-agent.service").Run()
 }
 
 // once prints system information and one sample, without needing a server.
