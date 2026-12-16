@@ -1,0 +1,6 @@
+/bin/
+/server
+/agent
+.env
+.DS_Store
+*.log
