@@ -26,6 +26,12 @@ func (a *API) installRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/x-shellscript")
 		w.Write([]byte(strings.NewReplacer("@@SERVER@@", a.PublicURL, "@@PUBKEY@@", strings.TrimSpace(string(key))).Replace(installScript)))
 	})
+	// The same script, fixed to uninstall. It needs no release or configuration.
+	mux.HandleFunc("GET /uninstall.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript")
+		w.Write([]byte(strings.NewReplacer("@@SERVER@@", a.PublicURL, "@@PUBKEY@@", "",
+			`main "$@"`, "main --uninstall").Replace(installScript)))
+	})
 	for _, name := range []string{"agent-linux-amd64", "agent-linux-arm64"} {
 		for _, file := range []string{name, name + ".sig"} {
 			mux.HandleFunc("GET /download/"+file, func(w http.ResponseWriter, r *http.Request) {

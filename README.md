@@ -37,8 +37,9 @@ that can write `/etc/monitor-agent` and `/var/lib/monitor-agent`:
     MONITOR_TOKEN=<token> monitor-agent enroll -server https://<DOMAIN>
     monitor-agent run
 
-**Uninstall:** `curl -fsSL https://<DOMAIN>/install.sh | sudo bash -s -- --uninstall`, then delete
-the server in the dashboard.
+**Uninstall:** run `curl -fsSL https://<DOMAIN>/uninstall.sh | sudo bash` on the host, then delete
+the server in the dashboard. It removes the service, update timer, binary, configuration, unsent data
+and the `monitor-agent` user.
 
 **Update agents:** run `deploy/release.sh` with a higher version. Agents pick it up within a day, or
 at once with `sudo monitor-agent update`. Only releases signed with your key and newer than the

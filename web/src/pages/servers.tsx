@@ -121,7 +121,12 @@ export function Agents({ canWrite }: { canWrite: boolean }) {
           </span>
         )],
       ]} />
-      <p className="muted">Agents update themselves daily from signed releases. To remove one, run the installer with <code>--uninstall</code>.</p>
+      <p className="muted">Agents update themselves daily from signed releases.</p>
+      <div className="panel p-3">
+        <h2 className="mb-1 font-semibold">Uninstall an agent</h2>
+        <p className="muted mb-2">Run on the server you want to stop monitoring. Then delete it on the Servers page to discard its history.</p>
+        <pre className="overflow-x-auto text-xs">{`curl -fsSL ${location.origin}/uninstall.sh | sudo bash`}</pre>
+      </div>
       {token && <InstallInstructions token={token} onClose={() => setToken('')} />}
     </Page>
   )

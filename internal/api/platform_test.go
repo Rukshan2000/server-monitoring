@@ -567,6 +567,9 @@ func TestUIAndInstaller(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 	want(t, call(h, "GET", "/api/nope", "", nil), 404)
+	if w := call(h, "GET", "/uninstall.sh", "", nil); w.Code != 200 || !strings.HasSuffix(w.Body.String(), "\nmain --uninstall\n") {
+		t.Fatal("uninstall script:", w.Code)
+	}
 	want(t, call(h, "GET", "/install.sh", "", nil), 503) // no release yet
 	os.WriteFile(filepath.Join(a.AgentDir, "release.pub"), []byte("PEM"), 0o644)
 	if w := call(h, "GET", "/install.sh", "", nil); w.Code != 200 || strings.Contains(w.Body.String(), "@@") {

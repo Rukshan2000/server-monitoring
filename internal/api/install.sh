@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs or removes the monitoring agent.
 #   curl -fsSL @@SERVER@@/install.sh | sudo MONITOR_TOKEN=<token> bash
-#   curl -fsSL @@SERVER@@/install.sh | sudo bash -s -- --uninstall
+#   curl -fsSL @@SERVER@@/uninstall.sh | sudo bash
 set -euo pipefail
 
 main() { # wrapped so that a truncated download runs nothing
