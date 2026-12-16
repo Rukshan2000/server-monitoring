@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { History, RangePicker, Unit } from '../charts'
+import { Gauge, History, RangePicker, Unit } from '../charts'
 import { bytes, duration, pct, Row, useData, when } from '../lib'
 import { Page, Status, Table } from '../ui'
 import { AlertTable } from './alerts'
@@ -40,7 +40,10 @@ export function ServerDetail({ id, canWrite }: { id: string; canWrite: boolean }
         {tabs.map((t) => <button key={t} aria-current={t === tab ? 'page' : undefined} className={'btn' + (t === tab ? ' btn-primary' : '')} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
-      {tab === 'Overview' && <Facts items={[['CPU', pct(s.cpu)], ['Memory', pct(s.memory)], ['Fullest disk', pct(s.disk)], ['Uptime', duration(s.uptime)],
+      {tab === 'Overview' && <div className="grid gap-3 sm:grid-cols-3">
+        <Gauge label="CPU" value={s.cpu} /><Gauge label="Memory" value={s.memory} /><Gauge label="Fullest disk" value={s.disk} />
+      </div>}
+      {tab === 'Overview' && <Facts items={[['Uptime', duration(s.uptime)],
         ['Network in', bytes(s.rx, '/s')], ['Network out', bytes(s.tx, '/s')], ['Processes', l.process_count], ['IP address', s.ip]]} />}
       {tab === 'CPU' && <Facts items={[['Usage', pct(cpu.usage)], ['User', pct(cpu.user)], ['System', pct(cpu.system)], ['Idle', pct(cpu.idle)], ['I/O wait', pct(cpu.iowait)],
         ['Cores', cpu.cores], ['Frequency', cpu.mhz ? `${Math.round(cpu.mhz)} MHz` : '–'], ['Load 1 / 5 / 15', s.latest && `${cpu.load1} / ${cpu.load5} / ${cpu.load15}`]]} />}

@@ -26,5 +26,6 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
 td { font-variant-numeric: tabular-nums; }
-.u-legend { font-size: 12px; text-align: left; }
-.u-legend .u-series:first-child { display: table-row; }
+.legend th, .legend td { padding: 2px 8px; border: 0; }
+.legend th:not(:first-child), .legend td:not(:first-child) { text-align: right; width: 1%; }
+.u-select { background: color-mix(in srgb, var(--accent) 20%, transparent); }

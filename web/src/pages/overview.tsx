@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { History, RangePicker } from '../charts'
-import { bytes, pct, Row, useData, when } from '../lib'
+import { Gauge, History, RangePicker } from '../charts'
+import { bytes, Row, useData, when } from '../lib'
 import { Page, Status, Table } from '../ui'
 
 export function Overview() {
@@ -10,7 +10,7 @@ export function Overview() {
   const tiles: [string, string | number, string?][] = o ? [
     ['Servers', o.total], ['Online', o.online], ['Offline', o.offline, o.offline ? 'var(--crit)' : undefined],
     ['Warning', o.warning, o.warning ? 'var(--warn)' : undefined], ['Critical', o.critical, o.critical ? 'var(--crit)' : undefined],
-    ['Active alerts', o.alerts], ['Avg CPU', pct(o.cpu)], ['Avg memory', pct(o.memory)], ['Storage', bytes(o.storage_bytes)],
+    ['Active alerts', o.alerts], ['Storage', bytes(o.storage_bytes)],
     ['Network in', bytes(o.rx, '/s')], ['Network out', bytes(o.tx, '/s')],
   ] : []
   return (
@@ -22,6 +22,10 @@ export function Overview() {
             <div className="text-2xl font-semibold" style={{ color }}>{value}</div>
           </div>
         ))}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Gauge label="Average CPU" value={o?.cpu} />
+        <Gauge label="Average memory" value={o?.memory} />
       </div>
       <History path="/overview/history" range={range} charts={[
         ['Average CPU', ['cpu.usage'], 'percent'], ['Average memory', ['memory.usage'], 'percent'],
