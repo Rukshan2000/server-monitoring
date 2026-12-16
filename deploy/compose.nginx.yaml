@@ -1,0 +1,15 @@
+# For hosts where nginx already owns ports 80 and 443. Same settings as compose.yaml, without Caddy:
+# the server listens on 127.0.0.1:${APP_PORT} and nginx proxies to it (see nginx.conf.example).
+name: server-monitoring
+services:
+  db:
+    extends: { file: compose.yaml, service: db }
+
+  server:
+    extends: { file: compose.yaml, service: server }
+    depends_on:
+      db: { condition: service_healthy }
+    ports: ["127.0.0.1:${APP_PORT:-3160}:8080"]
+
+volumes:
+  db:
