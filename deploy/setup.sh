@@ -45,7 +45,7 @@ choose_port() { # $1 = preset or empty; asks until the port is valid and free
 [ -n "${DOMAIN:-}" ] || DOMAIN=$(envval DOMAIN)
 [ "$DOMAIN" != :80 ] || DOMAIN=
 HTTP_PORT=${HTTP_PORT:-$(envval HTTP_PORT)}
-docker compose -f deploy/compose.yaml stop caddy >/dev/null 2>&1 || true   # free our own port on re-runs
+WHATSAPP_TOKEN=${WHATSAPP_TOKEN:-unused} docker compose -f deploy/compose.yaml stop caddy >/dev/null 2>&1 || true   # free our own port on re-runs
 echo "Ports already in use on this server: $(ss -ltnH 2>/dev/null | awk '{n=split($4,a,":"); print a[n]}' | sort -un | tr '\n' ' ')"
 if [ -z "$DOMAIN" ]; then
 	HTTP_PORT=$(choose_port "$HTTP_PORT")
