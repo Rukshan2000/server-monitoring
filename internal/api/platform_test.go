@@ -699,6 +699,7 @@ func TestWhatsAppRecipientsChooseWhatTheyGet(t *testing.T) {
 
 func TestAPIKeys(t *testing.T) {
 	e := newEnv(t)
+	e.exec(t, `UPDATE users SET role = 'superadmin' WHERE email = 'admin@example.com'`) // only a superadmin manages keys
 	viewerID := scalar[int](t, e, `SELECT id::int FROM users WHERE role = 'viewer' LIMIT 1`)
 	w := call(e.h, "POST", "/api/keys", fmt.Sprintf(`{"user_id":%d,"name":"claude"}`, viewerID), e.admin)
 	want(t, w, 200)
@@ -754,4 +755,29 @@ func TestEndpointEditKeepsOpenAlertResolvable(t *testing.T) {
 	if got := scalar[string](t, e, `SELECT series || ':' || server_id FROM alert_events WHERE resolved_at IS NULL`); got != fmt.Sprintf("shop2:%d", id) {
 		t.Fatalf("alert not moved with its endpoint: %q", got)
 	}
+}
+
+func TestSuperAdmin(t *testing.T) {
+	e := newEnv(t)
+	e.exec(t, `UPDATE users SET role = 'superadmin' WHERE email = 'viewer@example.com'`) // reuse an account as the superadmin
+	super := login(t, e.h, "viewer@example.com", password)
+	e.exec(t, `INSERT INTO users (email, password_hash, role, hidden) VALUES ('claude-mcp@monitor.local', 'x', 'operator', true)`)
+	list := func(c *http.Cookie) string { return call(e.h, "GET", "/api/users", "", c).Body.String() }
+	if strings.Contains(list(e.admin), "claude-mcp") || !strings.Contains(list(super), "claude-mcp") {
+		t.Fatal("the hidden MCP user must be visible to a superadmin only")
+	}
+	if !strings.Contains(list(e.admin), "viewer@example.com") {
+		t.Fatal("admins must still see the superadmin")
+	}
+	mcpID := scalar[int](t, e, `SELECT id::int FROM users WHERE hidden`)
+	superID := scalar[int](t, e, `SELECT id::int FROM users WHERE role = 'superadmin'`)
+	want(t, call(e.h, "PATCH", fmt.Sprintf("/api/users/%d", mcpID), `{"disabled":true}`, e.admin), 404)
+	want(t, call(e.h, "PATCH", fmt.Sprintf("/api/users/%d", superID), `{"role":"viewer"}`, e.admin), 403)
+	want(t, call(e.h, "PATCH", fmt.Sprintf("/api/users/%d", mcpID), `{"role":"superadmin"}`, e.admin), 404)
+	want(t, call(e.h, "POST", "/api/users", `{"email":"s2@example.com","password":"`+password+`","role":"superadmin"}`, e.admin), 403)
+	want(t, call(e.h, "GET", "/api/keys", "", e.admin), 403)
+	want(t, call(e.h, "GET", "/api/keys", "", super), 200)
+	want(t, call(e.h, "POST", "/api/users", `{"email":"s2@example.com","password":"`+password+`","role":"superadmin"}`, super), 201)
+	want(t, call(e.h, "GET", "/api/settings", "", super), 200)         // everything an admin can see
+	want(t, call(e.h, "GET", "/api/channels", "", super), 200)
 }

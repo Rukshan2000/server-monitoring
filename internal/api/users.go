@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"slices"
 	"strconv"
 	"time"
 
@@ -12,7 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-var errNotFound = errors.New("not found")
+var (
+	errNotFound  = errors.New("not found")
+	errForbidden = errors.New("only a superadmin can do that")
+)
 
 // userError maps constraint violations to client errors.
 func userError(w http.ResponseWriter, err error) {
@@ -20,6 +24,8 @@ func userError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errNotFound):
 		fail(w, http.StatusNotFound, "not found")
+	case errors.Is(err, errForbidden):
+		fail(w, http.StatusForbidden, err.Error())
 	case errors.As(err, &pg) && pg.Code == "23505":
 		fail(w, http.StatusConflict, "a user with that email already exists")
 	case errors.As(err, &pg) && pg.Code == "23503":
@@ -29,14 +35,17 @@ func userError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (a *API) listUsers(w http.ResponseWriter, r *http.Request, _ user) {
+// isSuper is true for users who hold apikeys.manage (the superadmin role).
+func isSuper(u user) bool { return slices.Contains(u.Permissions, "apikeys.manage") }
+
+func (a *API) listUsers(w http.ResponseWriter, r *http.Request, actor user) {
 	type row struct {
 		ID       int64  `json:"id"`
 		Email    string `json:"email"`
 		Role     string `json:"role"`
 		Disabled bool   `json:"disabled"`
 	}
-	rows, _ := a.DB.Query(r.Context(), `SELECT id, email, role, disabled FROM users ORDER BY id`)
+	rows, _ := a.DB.Query(r.Context(), `SELECT id, email, role, disabled FROM users WHERE $1 OR NOT hidden ORDER BY id`, isSuper(actor))
 	users, err := pgx.CollectRows(rows, pgx.RowToStructByPos[row])
 	if err != nil {
 		internal(w, err)
@@ -48,6 +57,10 @@ func (a *API) listUsers(w http.ResponseWriter, r *http.Request, _ user) {
 func (a *API) createUser(w http.ResponseWriter, r *http.Request, actor user) {
 	var in struct{ Email, Password, Role string }
 	if !decode(w, r, &in) {
+		return
+	}
+	if in.Role == "superadmin" && !isSuper(actor) {
+		fail(w, http.StatusForbidden, "only a superadmin can create a superadmin")
 		return
 	}
 	if addr, err := mail.ParseAddress(in.Email); err != nil || addr.Address != in.Email {
@@ -108,11 +121,25 @@ func (a *API) updateUser(w http.ResponseWriter, r *http.Request, actor user) {
 			return err
 		}
 		var stillAdmin bool
-		if err := tx.QueryRow(r.Context(), `SELECT role = 'admin' AND NOT disabled FROM users WHERE id = $1`, actor.ID).Scan(&stillAdmin); err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT role IN ('admin', 'superadmin') AND NOT disabled FROM users WHERE id = $1`, actor.ID).Scan(&stillAdmin); err != nil {
 			return err
 		}
 		if !stillAdmin {
 			return errNotFound
+		}
+		// Hidden accounts do not exist for admins, and only a superadmin can touch or grant a superadmin.
+		var targetRole string
+		var hidden bool
+		if err := tx.QueryRow(r.Context(), `SELECT role, hidden FROM users WHERE id = $1`, id).Scan(&targetRole, &hidden); errors.Is(err, pgx.ErrNoRows) {
+			return errNotFound
+		} else if err != nil {
+			return err
+		}
+		if hidden && !isSuper(actor) {
+			return errNotFound
+		}
+		if (targetRole == "superadmin" || (in.Role != nil && *in.Role == "superadmin")) && !isSuper(actor) {
+			return errForbidden
 		}
 		var target string
 		err := tx.QueryRow(r.Context(), `UPDATE users SET role = COALESCE($2, role), disabled = COALESCE($3, disabled),

@@ -45,7 +45,7 @@ export function Settings({ me }: { me: Me }) {
   )
 }
 
-const roles: Field = { name: 'role', label: 'Role', options: [['admin', 'Admin'], ['operator', 'Operator'], ['viewer', 'Viewer']] }
+const rolesFor = (super_: boolean): Field => ({ name: 'role', label: 'Role', options: [...(super_ ? [['superadmin', 'Super admin']] : []), ['admin', 'Admin'], ['operator', 'Operator'], ['viewer', 'Viewer']] as [string, string][] })
 
 /** API keys for tools such as the MCP server. A key acts as its user; the key is shown once. */
 function ApiKeys({ users }: { users: Row[] }) {
@@ -87,13 +87,15 @@ function ApiKeys({ users }: { users: Row[] }) {
 }
 
 export function Users({ me }: { me: Me }) {
+  const isSuper = me.permissions.includes('apikeys.manage')
+  const roles = rolesFor(isSuper)
   const list = useData<Row[]>('/users', false)
   const [editing, setEditing] = useState<Row | null>(null)
   return (
     <Page title="User management" actions={<button className="btn btn-primary" onClick={() => setEditing({})}>Add</button>}>
       <Table rows={list.data} error={list.error} columns={[
         ['Email', (u) => u.email], ['Role', (u) => u.role], ['State', (u) => u.disabled ? 'disabled' : 'active'],
-        ['', (u) => u.id !== me.id && <button className="btn" onClick={() => setEditing(u)}>Edit</button>],
+        ['', (u) => u.id !== me.id && (isSuper || u.role !== 'superadmin') && <button className="btn" onClick={() => setEditing(u)}>Edit</button>],
       ]} />
       {editing && (
         <Modal title={editing.id ? editing.email : 'Add user'} onClose={() => setEditing(null)}>
@@ -108,7 +110,7 @@ export function Users({ me }: { me: Me }) {
             }} />
         </Modal>
       )}
-      <ApiKeys users={list.data ?? []} />
+      {isSuper && <ApiKeys users={list.data ?? []} />}
     </Page>
   )
 }

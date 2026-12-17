@@ -274,8 +274,8 @@ func (a *API) assignAlert(w http.ResponseWriter, r *http.Request, u user) {
 	})
 }
 
-func (a *API) assignees(w http.ResponseWriter, r *http.Request, _ user) {
-	a.queryJSON(w, r, `SELECT id, email FROM users WHERE NOT disabled AND role <> 'viewer' ORDER BY email`)
+func (a *API) assignees(w http.ResponseWriter, r *http.Request, actor user) {
+	a.queryJSON(w, r, `SELECT id, email FROM users WHERE NOT disabled AND role <> 'viewer' AND ($1 OR NOT hidden) ORDER BY email`, isSuper(actor))
 }
 
 func (a *API) listRules(w http.ResponseWriter, r *http.Request, _ user) {
