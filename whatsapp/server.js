@@ -30,6 +30,8 @@ function start() {
   client = new Client({
     authStrategy: new LocalAuth({ dataPath: '/data' }),
     authTimeoutMs: 180000,
+    // Headless Chromium's default user agent makes WhatsApp Web refuse to load ("works with Chrome 100+").
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
     puppeteer: { headless: true, protocolTimeout: 180000, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
   })
   client.on('qr', async (q) => { state = 'qr'; qr = await QR.toDataURL(q, { margin: 1, width: 300 }) })
