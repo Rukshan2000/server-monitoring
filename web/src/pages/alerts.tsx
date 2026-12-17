@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, Row, useData, when } from '../lib'
 import { Action, Field, Form, Modal, Page, Status, Table, useEditor } from '../ui'
 
@@ -75,13 +75,13 @@ const channelFields = (editing: boolean): Field[] => {
   return [
     { name: 'name', label: 'Name' },
     ...(editing ? [{ name: 'replace', label: 'Replace connection settings', type: 'checkbox' } as Field]
-      : [{ name: 'kind', label: 'Type', options: [['email', 'Email (SMTP)'], ['telegram', 'Telegram'], ['slack', 'Slack']] } as Field]),
+      : [{ name: 'kind', label: 'Type', options: [['email', 'Email (SMTP)'], ['telegram', 'Telegram'], ['slack', 'Slack'], ['whatsapp', 'WhatsApp']] } as Field]),
     { name: 'host', label: 'SMTP host', show: only('email') },
     { name: 'port', label: 'Port (465 or 587)', type: 'number', show: only('email') },
     { name: 'username', label: 'Username', optional: true, show: only('email') },
     { name: 'password', label: 'Password', type: 'password', optional: true, show: only('email') },
     { name: 'from', label: 'From address', type: 'email', show: only('email') },
-    { name: 'to', label: 'Recipients, comma separated', show: only('email') },
+    { name: 'to', label: 'Recipients, comma separated (WhatsApp: numbers with country code, e.g. +94771234567)', show: (v: Row) => only('email')(v) || only('whatsapp')(v) },
     { name: 'bot_token', label: 'Bot token', type: 'password', show: only('telegram') },
     { name: 'chat_id', label: 'Chat ID', show: only('telegram') },
     { name: 'webhook_url', label: 'Webhook URL', type: 'password', show: only('slack') },
@@ -90,11 +90,29 @@ const channelFields = (editing: boolean): Field[] => {
   ]
 }
 
+
+/** Shows whether the WhatsApp bot number is linked and, if not, the QR code to scan (WhatsApp > Linked devices). */
+function WhatsAppLink() {
+  const { data, error, reload } = useData<{ state: string; qr: string | null; number: string | null }>('/whatsapp', false)
+  useEffect(() => { const t = window.setInterval(reload, 5000); return () => clearInterval(t) }, [reload])
+  if (error && !data) return <p className="muted">WhatsApp: {error}</p>
+  if (!data) return null
+  return (
+    <div className="card" style={{ marginBottom: '1rem' }}>
+      <h3>WhatsApp bot number</h3>
+      {data.state === 'ready' ? <p>Linked: +{data.number}. Add a "WhatsApp" channel with the numbers to notify.</p>
+        : data.qr ? <><p>Not linked. On the bot phone open WhatsApp &gt; Linked devices &gt; Link a device and scan:</p><img src={data.qr} alt="WhatsApp QR code" width={260} height={260} /></>
+        : <p>Status: {data.state}. A QR code appears here shortly if the number needs linking.</p>}
+    </div>
+  )
+}
+
 export function Channels() {
   const list = useData<Row[]>('/channels', false)
   const [editing, setEditing] = useState<Row | null>(null)
   return (
     <Page title="Notification channels" actions={<button className="btn btn-primary" onClick={() => setEditing({})}>Add</button>}>
+      <WhatsAppLink />
       <Table rows={list.data} error={list.error} empty="No channels: alerts appear only in the dashboard." columns={[
         ['Name', (c) => c.name], ['Type', (c) => c.kind], ['Sends', (c) => c.min_severity === 'critical' ? 'critical only' : 'all'],
         ['Enabled', (c) => c.enabled ? 'yes' : 'no'], ['Last delivery error', (c) => c.last_error ?? '–'],

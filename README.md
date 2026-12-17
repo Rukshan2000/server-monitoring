@@ -63,6 +63,19 @@ running one are installed.
 
 **Rotate or cut off an agent:** Agents page.
 
+## WhatsApp notifications
+
+Alerts can be sent to WhatsApp numbers through [whatsapp-web.js](https://wwebjs.dev), which runs as the `whatsapp`
+container next to the server. It drives WhatsApp Web with one *bot number* (the account the messages come from).
+
+1. Channels page → the "WhatsApp bot number" card shows a QR code. On the bot phone open WhatsApp → Linked devices →
+   Link a device and scan it. The link survives restarts (volume `wa`).
+2. Channels → Add → Type **WhatsApp**, enter the numbers to notify with country code, comma separated
+   (e.g. `+94771234567, +94712345678`). Use **Send test** to check.
+
+Add or remove numbers any time by editing the channel. This is an unofficial client: use a dedicated number, send only
+to people who expect the messages, and expect that WhatsApp may block the number.
+
 ## How it behaves
 
 | Topic | Behaviour |

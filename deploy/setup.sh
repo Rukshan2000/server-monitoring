@@ -94,6 +94,7 @@ fi
 
 # Network settings are refreshed on every run (port or domain may have changed).
 setenv() { { grep -v "^$1=" deploy/.env || true; echo "$1=$2"; } > deploy/.env.new && mv deploy/.env.new deploy/.env && chmod 600 deploy/.env; }
+grep -q "^WHATSAPP_TOKEN=" deploy/.env || setenv WHATSAPP_TOKEN "$(openssl rand -hex 24)"
 setenv DOMAIN "$DOMAIN"; setenv PUBLIC_URL "$PUBLIC_URL"; setenv HTTP_PORT "$HTTP_PORT"; setenv HTTPS_PUBLISH "$HTTPS_PUBLISH"
 
 spin "Building and starting the dashboard (2-5 min)" docker compose -f deploy/compose.yaml up -d --build

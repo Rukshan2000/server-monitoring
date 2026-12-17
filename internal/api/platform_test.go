@@ -648,3 +648,21 @@ func TestSSHLoginNotification(t *testing.T) {
 		t.Fatal("login changed the server status:", s)
 	}
 }
+
+func TestWhatsAppChannel(t *testing.T) {
+	e := newEnv(t)
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.Header.Get("Authorization")+" "+string(b))
+	}))
+	defer srv.Close()
+	e.WhatsAppURL, e.WhatsAppToken = srv.URL, "tok"
+	want(t, call(e.h, "POST", "/api/channels", `{"name":"wa","kind":"whatsapp","enabled":true,"min_severity":"warning","config":{"to":["+94 77 123 4567","94711234567"]}}`, e.admin), 204)
+	want(t, call(e.h, "POST", "/api/channels", `{"name":"bad","kind":"whatsapp","min_severity":"warning","config":{"to":["abc"]}}`, e.admin), 400)
+	id := scalar[int](t, e, `SELECT id::int FROM notification_channels WHERE name = 'wa'`)
+	want(t, call(e.h, "POST", fmt.Sprintf("/api/channels/%d/test", id), "", e.admin), 204)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Bearer tok ") || !strings.Contains(got[0], "+94 77 123 4567") || !strings.Contains(got[1], "94711234567") {
+		t.Fatalf("sidecar calls: %q", got)
+	}
+}

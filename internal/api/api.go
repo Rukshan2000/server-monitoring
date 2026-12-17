@@ -23,17 +23,18 @@ type API struct {
 	TrustProxy bool
 	SecretKey  []byte // 32 bytes; encrypts notification credentials
 	// AllowLoopbackChecks lets endpoint monitors reach the monitoring server itself.
-	AllowLoopbackChecks      bool
-	CheckRoots               *x509.CertPool // nil uses the system roots
-	TelegramURL              string         // overridden in tests
-	PublicURL                string         // used in install instructions
-	AgentDir                 string         // holds agent binaries, signatures and the public key
-	UI                       fs.FS          // built web application
-	alerts                   engine
-	logins, enrolls, ingests limiter
-	slots                    chan struct{} // bounds concurrent ingests
-	partitions               sync.Map      // names of partitions known to exist
-	hub                      hub
+	AllowLoopbackChecks        bool
+	CheckRoots                 *x509.CertPool // nil uses the system roots
+	TelegramURL                string         // overridden in tests
+	WhatsAppURL, WhatsAppToken string         // whatsapp-web.js sidecar
+	PublicURL                  string         // used in install instructions
+	AgentDir                   string         // holds agent binaries, signatures and the public key
+	UI                         fs.FS          // built web application
+	alerts                     engine
+	logins, enrolls, ingests   limiter
+	slots                      chan struct{} // bounds concurrent ingests
+	partitions                 sync.Map      // names of partitions known to exist
+	hub                        hub
 }
 
 func (a *API) Handler() http.Handler {
@@ -97,6 +98,7 @@ func (a *API) Handler() http.Handler {
 	read("GET /api/settings", a.getSettings)
 	admin("PUT /api/settings", a.saveSettings)
 	admin("GET /api/channels", a.listChannels)
+	admin("GET /api/whatsapp", a.whatsappStatus)
 	admin("POST /api/channels", a.saveChannel)
 	admin("PUT /api/channels/{id}", a.saveChannel)
 	admin("POST /api/channels/{id}/test", a.testChannel)

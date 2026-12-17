@@ -17,12 +17,15 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+var phoneRE = regexp.MustCompile(`^\+?[0-9][0-9 -]{7,18}[0-9]$`)
 
 const (
 	sendTimeout = 15 * time.Second
@@ -40,6 +43,7 @@ type channelConfig struct {
 	// telegram
 	BotToken string `json:"bot_token,omitempty"`
 	ChatID   string `json:"chat_id,omitempty"`
+	// whatsapp: numbers go in To, with country code (+94...)
 	// slack
 	WebhookURL string `json:"webhook_url,omitempty"`
 }
@@ -63,8 +67,17 @@ func (c channelConfig) validate(kind string) error {
 		if !strings.HasPrefix(c.WebhookURL, "https://hooks.slack.com/") {
 			return errors.New("webhook URL must start with https://hooks.slack.com/")
 		}
+	case "whatsapp":
+		if len(c.To) == 0 || len(c.To) > 50 {
+			return errors.New("1 to 50 WhatsApp numbers are required")
+		}
+		for _, n := range c.To {
+			if !phoneRE.MatchString(n) {
+				return errors.New("invalid WhatsApp number " + n + ": use the country code, e.g. +94771234567")
+			}
+		}
 	default:
-		return errors.New("kind must be email, telegram or slack")
+		return errors.New("kind must be email, telegram, slack or whatsapp")
 	}
 	return nil
 }
@@ -115,6 +128,14 @@ func (a *API) send(ctx context.Context, kind string, c channelConfig, subject, b
 			base = "https://api.telegram.org"
 		}
 		return postJSON(ctx, base+"/bot"+c.BotToken+"/sendMessage", map[string]string{"chat_id": c.ChatID, "text": subject + "\n" + body})
+	case "whatsapp":
+		var errs []error
+		for _, n := range c.To {
+			if _, err := a.whatsapp(ctx, http.MethodPost, "/send", map[string]string{"to": n, "text": "*" + subject + "*\n" + body}); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", n, err))
+			}
+		}
+		return errors.Join(errs...)
 	case "slack":
 		return postJSON(ctx, c.WebhookURL, map[string]string{"text": "*" + subject + "*\n" + body})
 	}
@@ -327,4 +348,49 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request, _ user) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// whatsapp calls the whatsapp-web.js sidecar (see /whatsapp). It returns the JSON body on success.
+func (a *API) whatsapp(ctx context.Context, method, path string, payload any) ([]byte, error) {
+	if a.WhatsAppURL == "" {
+		return nil, errors.New("WhatsApp is not configured on this server")
+	}
+	var body io.Reader
+	if payload != nil {
+		b, _ := json.Marshal(payload)
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.WhatsAppURL+path, body)
+	if err != nil {
+		return nil, errors.New("invalid WhatsApp service address")
+	}
+	req.Header.Set("Authorization", "Bearer "+a.WhatsAppToken)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, errors.New("WhatsApp service is unreachable")
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode/100 != 2 {
+		var e struct{ Error string }
+		if json.Unmarshal(out, &e) == nil && e.Error != "" {
+			return nil, errors.New(e.Error)
+		}
+		return nil, fmt.Errorf("WhatsApp service returned %d", res.StatusCode)
+	}
+	return out, nil
+}
+
+// whatsappStatus tells the dashboard whether the bot number is linked, or gives the QR code to link it.
+func (a *API) whatsappStatus(w http.ResponseWriter, r *http.Request, _ user) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	out, err := a.whatsapp(ctx, http.MethodGet, "/status", nil)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(out)
 }

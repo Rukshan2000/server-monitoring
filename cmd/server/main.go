@@ -59,7 +59,8 @@ func run() error {
 	}
 	a := &api.API{DB: pool, TrustProxy: os.Getenv("TRUST_PROXY") == "true", SecretKey: key,
 		AllowLoopbackChecks: os.Getenv("ALLOW_LOOPBACK_CHECKS") == "true",
-		PublicURL:           strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"), AgentDir: os.Getenv("AGENT_DIR"), UI: web.UI()}
+		WhatsAppURL:         strings.TrimRight(os.Getenv("WHATSAPP_URL"), "/"), WhatsAppToken: os.Getenv("WHATSAPP_TOKEN"),
+		PublicURL: strings.TrimRight(os.Getenv("PUBLIC_URL"), "/"), AgentDir: os.Getenv("AGENT_DIR"), UI: web.UI()}
 	jobs := make(chan struct{})
 	go func() {
 		defer close(jobs)

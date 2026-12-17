@@ -27,7 +27,17 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       AGENT_DIR: /agent
+      WHATSAPP_URL: http://whatsapp:3000
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:?}
     volumes: ["./release:/agent:ro"]
+
+  whatsapp:
+    build: { context: ../whatsapp }
+    restart: unless-stopped
+    shm_size: 512m
+    environment:
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:?}
+    volumes: [wa:/data]    # keeps the linked session across restarts
 
   caddy:
     image: caddy:2-alpine
@@ -40,5 +50,6 @@ services:
       - caddy:/data
 
 volumes:
+  wa:
   db:
   caddy:
