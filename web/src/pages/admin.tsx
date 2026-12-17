@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, Me, Row, useData, when } from '../lib'
-import { Field, Form, Modal, Page, Table, useEditor } from '../ui'
+import { Action, Field, Form, Modal, Page, Table, useEditor } from '../ui'
 
 export function Settings({ me }: { me: Me }) {
   const admin = me.permissions.includes('settings.manage')
