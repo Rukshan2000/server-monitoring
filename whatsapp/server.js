@@ -4,6 +4,8 @@
 // Every request needs "Authorization: Bearer $WHATSAPP_TOKEN". Not published outside the compose network.
 const http = require('http')
 const crypto = require('crypto')
+const fs = require('fs')
+const path = require('path')
 const QR = require('qrcode')
 const { Client, LocalAuth } = require('whatsapp-web.js')
 
@@ -12,11 +14,22 @@ if (!TOKEN) { console.error('WHATSAPP_TOKEN is required'); process.exit(1) }
 
 let state = 'starting', qr = null, number = null, client
 
+// A recreated container has a new hostname, so Chromium refuses the old profile lock. Nothing else uses /data.
+function clearLocks(dir) {
+  for (const e of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : []) {
+    const p = path.join(dir, e.name)
+    if (e.isDirectory()) clearLocks(p)
+    else if (/^Singleton(Lock|Cookie|Socket)$/.test(e.name)) fs.rmSync(p, { force: true })
+    else if (e.isSymbolicLink() && e.name.startsWith('Singleton')) fs.rmSync(p, { force: true })
+  }
+}
+
 function start() {
+  clearLocks('/data')
   state = 'starting'; qr = null
   client = new Client({
     authStrategy: new LocalAuth({ dataPath: '/data' }),
-    puppeteer: { executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
+    puppeteer: { headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
   })
   client.on('qr', async (q) => { state = 'qr'; qr = await QR.toDataURL(q, { margin: 1, width: 300 }) })
   client.on('authenticated', () => { state = 'authenticating'; qr = null })
