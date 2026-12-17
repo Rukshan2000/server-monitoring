@@ -13,6 +13,12 @@ It asks for the admin email and password (blank = generate). With no domain it s
 for HTTPS add `DOMAIN=monitor.example.com` (DNS pointing at the server, ports 80/443 open) and optionally
 `HTTP_PORT=8080` after `sudo`. Re-running updates in place and keeps `deploy/.env` and the signing key.
 
+**Uninstall the dashboard server:**
+
+    curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/uninstall.sh | sudo bash
+
+It asks whether to also delete the database, `.env` and signing keys (`PURGE=1` skips the question and deletes them). Agents on monitored hosts are removed separately, see below.
+
 **Manual deploy**
 
 On a host with Docker and a DNS name pointing at it (ports 80 and 443 open). Signing also needs
