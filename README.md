@@ -70,8 +70,10 @@ container next to the server. It drives WhatsApp Web with one *bot number* (the 
 
 1. Channels page → the "WhatsApp bot number" card shows a QR code. On the bot phone open WhatsApp → Linked devices →
    Link a device and scan it. The link survives restarts (volume `wa`).
-2. Channels → Add → Type **WhatsApp**, enter the numbers to notify with country code, comma separated
-   (e.g. `+94771234567, +94712345678`). Use **Send test** to check.
+2. Channels → Add → Type **WhatsApp** (once; it is only the delivery route).
+3. Channels → **WhatsApp recipients** → Add person: name, number with country code (e.g. `+94771234567`), and tick what
+   that person gets: critical alerts, warnings, recoveries, SSH logins (off by default, it can be noisy). Edit a person
+   any time to change their choices. **Send test** on the channel goes to every enabled person.
 
 Add or remove numbers any time by editing the channel. This is an unofficial client: use a dedicated number, send only
 to people who expect the messages, and expect that WhatsApp may block the number.

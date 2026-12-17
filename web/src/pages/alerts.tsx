@@ -81,7 +81,7 @@ const channelFields = (editing: boolean): Field[] => {
     { name: 'username', label: 'Username', optional: true, show: only('email') },
     { name: 'password', label: 'Password', type: 'password', optional: true, show: only('email') },
     { name: 'from', label: 'From address', type: 'email', show: only('email') },
-    { name: 'to', label: 'Recipients, comma separated (WhatsApp: numbers with country code, e.g. +94771234567)', show: (v: Row) => only('email')(v) || only('whatsapp')(v) },
+    { name: 'to', label: 'Recipients, comma separated', show: only('email') },
     { name: 'bot_token', label: 'Bot token', type: 'password', show: only('telegram') },
     { name: 'chat_id', label: 'Chat ID', show: only('telegram') },
     { name: 'webhook_url', label: 'Webhook URL', type: 'password', show: only('slack') },
@@ -104,6 +104,50 @@ function WhatsAppLink() {
         : data.qr ? <><p>Not linked. On the bot phone open WhatsApp &gt; Linked devices &gt; Link a device and scan:</p><img src={data.qr} alt="WhatsApp QR code" width={260} height={260} /></>
         : <p>Status: {data.state}. A QR code appears here shortly if the number needs linking.</p>}
     </div>
+  )
+}
+
+const recipientFields: Field[] = [
+  { name: 'name', label: 'Name' },
+  { name: 'number', label: 'WhatsApp number with country code, e.g. +94771234567' },
+  { name: 'critical', label: 'Critical alerts', type: 'checkbox' },
+  { name: 'warning', label: 'Warning alerts', type: 'checkbox' },
+  { name: 'recovery', label: 'Recoveries ("RECOVERED")', type: 'checkbox' },
+  { name: 'logins', label: 'SSH logins (can be noisy)', type: 'checkbox' },
+  { name: 'enabled', label: 'Enabled', type: 'checkbox' },
+]
+
+/** Who gets WhatsApp messages, and which kinds each person wants. Needs a WhatsApp channel to deliver. */
+function Recipients() {
+  const list = useData<Row[]>('/recipients', false)
+  const [editing, setEditing] = useState<Row | null>(null)
+  const yes = (v: boolean) => (v ? 'yes' : '–')
+  return (
+    <>
+      <h3 style={{ marginTop: '2rem' }}>WhatsApp recipients</h3>
+      <div className="flex gap-1" style={{ marginBottom: '.5rem' }}>
+        <button className="btn btn-primary" onClick={() => setEditing({})}>Add person</button>
+      </div>
+      <Table rows={list.data} error={list.error} empty="No recipients yet. Add a person, and create a WhatsApp channel (above) to send to them." columns={[
+        ['Name', (r) => r.name], ['Number', (r) => r.number], ['Critical', (r) => yes(r.critical)], ['Warning', (r) => yes(r.warning)],
+        ['Recovery', (r) => yes(r.recovery)], ['SSH logins', (r) => yes(r.logins)], ['Enabled', (r) => yes(r.enabled)],
+        ['', (r) => (
+          <span className="flex gap-1">
+            <button className="btn" onClick={() => setEditing(r)}>Edit</button>
+            <Action label="Delete" method="DELETE" path={`/recipients/${r.id}`} confirm="Delete this person?" done={list.reload} />
+          </span>
+        )],
+      ]} />
+      {editing && (
+        <Modal title={editing.id ? 'Edit person' : 'Add person'} onClose={() => setEditing(null)}>
+          <Form fields={recipientFields} initial={editing.id ? editing : { critical: true, warning: true, recovery: true, logins: false, enabled: true }} submit={async (v) => {
+            await api(editing.id ? `/recipients/${editing.id}` : '/recipients', editing.id ? 'PUT' : 'POST', v)
+            setEditing(null)
+            list.reload()
+          }} />
+        </Modal>
+      )}
+    </>
   )
 }
 
@@ -139,6 +183,7 @@ export function Channels() {
           }} />
         </Modal>
       )}
+      <Recipients />
     </Page>
   )
 }

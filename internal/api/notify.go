@@ -68,8 +68,8 @@ func (c channelConfig) validate(kind string) error {
 			return errors.New("webhook URL must start with https://hooks.slack.com/")
 		}
 	case "whatsapp":
-		if len(c.To) == 0 || len(c.To) > 50 {
-			return errors.New("1 to 50 WhatsApp numbers are required")
+		if len(c.To) > 50 {
+			return errors.New("at most 50 numbers; manage people under WhatsApp recipients")
 		}
 		for _, n := range c.To {
 			if !phoneRE.MatchString(n) {
@@ -251,7 +251,15 @@ func (a *API) Notify(ctx context.Context) error {
 			if p.Severity == "info" {
 				subject = "[LOGIN] " + p.Server
 			}
-			err = a.send(ctx, p.Channel, cfg, subject, p.Summary)
+			if p.Channel == "whatsapp" {
+				var nums []string
+				if nums, err = a.recipientNumbers(ctx, p.Severity, p.Kind); err == nil {
+					cfg.To = withRecipients(cfg.To, nums)
+				}
+			}
+			if err == nil {
+				err = a.send(ctx, p.Channel, cfg, subject, p.Summary)
+			}
 		}
 		if err == nil {
 			_, err = a.DB.Exec(ctx, `UPDATE alert_notifications SET sent_at = now(), attempts = attempts + 1, last_error = NULL WHERE id = $1`, p.ID)
@@ -339,6 +347,15 @@ func (a *API) testChannel(w http.ResponseWriter, r *http.Request, _ user) {
 	plain, err := open(a.SecretKey, sealed)
 	if err == nil {
 		err = json.Unmarshal(plain, &cfg)
+	}
+	if err == nil && kind == "whatsapp" { // a test goes to everyone who is enabled, whatever they subscribed to
+		var rows pgx.Rows
+		if rows, err = a.DB.Query(r.Context(), `SELECT number FROM whatsapp_recipients WHERE enabled`); err == nil {
+			var nums []string
+			if nums, err = pgx.CollectRows(rows, pgx.RowTo[string]); err == nil {
+				cfg.To = withRecipients(cfg.To, nums)
+			}
+		}
 	}
 	if err == nil {
 		err = a.send(r.Context(), kind, cfg, "Test notification", "Your monitoring platform can reach this channel.")

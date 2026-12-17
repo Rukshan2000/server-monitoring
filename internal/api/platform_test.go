@@ -666,3 +666,33 @@ func TestWhatsAppChannel(t *testing.T) {
 		t.Fatalf("sidecar calls: %q", got)
 	}
 }
+
+func TestWhatsAppRecipientsChooseWhatTheyGet(t *testing.T) {
+	e := newEnv(t)
+	body := func(name, number string, crit, warn, rec, logins bool) string {
+		return fmt.Sprintf(`{"name":%q,"number":%q,"enabled":true,"critical":%t,"warning":%t,"recovery":%t,"logins":%t}`, name, number, crit, warn, rec, logins)
+	}
+	want(t, call(e.h, "POST", "/api/recipients", body("alice", "+94771111111", true, true, true, false), e.admin), 204)
+	want(t, call(e.h, "POST", "/api/recipients", body("bob", "+94 72 222 2222", true, false, false, true), e.admin), 204)
+	want(t, call(e.h, "POST", "/api/recipients", body("dup", "94771111111", true, true, true, true), e.admin), 409)
+	want(t, call(e.h, "POST", "/api/recipients", body("bad", "abc", true, true, true, true), e.admin), 400)
+	want(t, call(e.h, "POST", "/api/recipients", body("op", "+94773333333", true, true, true, true), e.operator), 403)
+	count := func(severity, kind string) int {
+		n, err := e.recipientNumbers(bg, severity, kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(n)
+	}
+	for _, c := range []struct {
+		severity, kind string
+		n              int
+	}{{"critical", "firing", 2}, {"warning", "firing", 1}, {"info", "firing", 1}, {"critical", "recovery", 1}} {
+		if got := count(c.severity, c.kind); got != c.n {
+			t.Errorf("%s %s: %d recipients, want %d", c.severity, c.kind, got, c.n)
+		}
+	}
+	if got := withRecipients([]string{"+94 77 111 1111"}, []string{"+94771111111", "+94722222222"}); len(got) != 2 {
+		t.Errorf("duplicates not removed: %v", got)
+	}
+}
