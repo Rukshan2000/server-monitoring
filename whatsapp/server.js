@@ -12,6 +12,7 @@ const { Client, LocalAuth } = require('whatsapp-web.js')
 const TOKEN = process.env.WHATSAPP_TOKEN
 if (!TOKEN) { console.error('WHATSAPP_TOKEN is required'); process.exit(1) }
 
+const WA_VERSION = process.env.WA_VERSION || '2.3000.1059513149'
 let state = 'starting', qr = null, number = null, client
 
 // A recreated container has a new hostname, so Chromium refuses the old profile lock. Nothing else uses /data.
@@ -29,6 +30,10 @@ function start() {
   state = 'starting'; qr = null
   client = new Client({
     authStrategy: new LocalAuth({ dataPath: '/data' }),
+    // The newest WhatsApp Web build (2.3000.1059530740) breaks whatsapp-web.js ("ready" never fires), so pin a
+    // build that works. Change WA_VERSION when a newer whatsapp-web.js release supports the latest one.
+    webVersion: WA_VERSION,
+    webVersionCache: { type: 'remote', remotePath: `https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/${WA_VERSION}-alpha.html` },
     authTimeoutMs: 180000,
     // Headless Chromium's default user agent makes WhatsApp Web refuse to load ("works with Chrome 100+").
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36',
