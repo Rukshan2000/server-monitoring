@@ -11,7 +11,6 @@ if [ -z "${DOMAIN:-}" ]; then
 else
 	PUBLIC_URL=https://$DOMAIN
 fi
-ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
 DIR=${DIR:-/opt/server-monitoring}
 REPO=${REPO:-https://github.com/Rukshan2000/server-monitoring.git}
 
@@ -33,7 +32,16 @@ docker run --rm -v "$PWD":/src -w /src -e GOFLAGS=-buildvcs=false "$GO_IMG" bash
 
 # First run only: generate secrets. Existing .env is never overwritten (SECRET_KEY must not change).
 if [ ! -f deploy/.env ]; then
-	ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=')
+	# Ask on the terminal (works even when piped from curl); blank keeps the default / a random password.
+	if [ -r /dev/tty ]; then
+		[ -n "${ADMIN_EMAIL:-}" ] || { read -rp "Admin email [admin@example.com]: " ADMIN_EMAIL </dev/tty || true; }
+		if [ -z "${ADMIN_PASSWORD:-}" ]; then
+			read -rsp "Admin password (12+ chars, blank = generate): " ADMIN_PASSWORD </dev/tty || true; echo
+			[ -z "$ADMIN_PASSWORD" ] || [ ${#ADMIN_PASSWORD} -ge 12 ] || { echo "Password must be 12+ characters" >&2; exit 1; }
+		fi
+	fi
+	ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
+	ADMIN_PASSWORD=${ADMIN_PASSWORD:-$(openssl rand -base64 18 | tr -d '/+=')}
 	cat > deploy/.env <<ENV
 DOMAIN=$DOMAIN
 PUBLIC_URL=$PUBLIC_URL
