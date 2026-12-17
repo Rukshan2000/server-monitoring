@@ -5,6 +5,16 @@ notifications and dashboard. No third-party monitoring software. Design: [PLAN.m
 
 ## Deploy
 
+**Quick install** (Ubuntu/Debian, root access). Installs Docker, builds and signs the agent, generates secrets and starts everything:
+
+    curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo bash
+
+It asks for the admin email and password (blank = generate). With no domain it serves plain HTTP on the server's IP;
+for HTTPS add `DOMAIN=monitor.example.com` (DNS pointing at the server, ports 80/443 open) and optionally
+`HTTP_PORT=8080` after `sudo`. Re-running updates in place and keeps `deploy/.env` and the signing key.
+
+**Manual deploy**
+
 On a host with Docker and a DNS name pointing at it (ports 80 and 443 open). Signing also needs
 Go 1.27+, on this host or wherever you keep the key.
 
@@ -126,10 +136,6 @@ The dashboard runs nothing itself. App names you add are kept in your browser on
 **SSH login notifications:** every accepted SSH login is sent to all enabled notification channels
 (whatever their severity filter) and listed in the Alert center. Needs agent 1.2.0 in the
 `systemd-journal` group, which the installer sets up.
-
-## Quick install
-
-    curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo bash
 
 ## License
 
