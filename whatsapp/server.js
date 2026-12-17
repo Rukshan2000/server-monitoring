@@ -35,7 +35,9 @@ function start() {
     puppeteer: { headless: true, protocolTimeout: 180000, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
   })
   client.on('qr', async (q) => { state = 'qr'; qr = await QR.toDataURL(q, { margin: 1, width: 300 }) })
-  client.on('authenticated', () => { state = 'authenticating'; qr = null })
+  client.on('authenticated', () => { console.log('authenticated'); state = 'authenticating'; qr = null })
+  client.on('loading_screen', (pct, msg) => console.log('loading', pct, msg))
+  client.on('change_state', (st) => console.log('state', st))
   client.on('ready', () => { state = 'ready'; qr = null; number = client.info.wid.user; console.log('ready as', number) })
   client.on('auth_failure', (m) => { console.error('auth failure', m); state = 'disconnected' })
   client.on('disconnected', (why) => {
