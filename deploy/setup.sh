@@ -3,6 +3,15 @@
 # No domain? Leave DOMAIN out: it serves plain HTTP on this server's IP (asks which port to use). Not encrypted.
 #   curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo bash   # optional vars: DOMAIN=... ADMIN_EMAIL=... HTTP_PORT=...
 set -euo pipefail
+# spin "message" cmd...: runs cmd quietly with a spinner; shows its output only if it fails.
+spin() {
+	local msg=$1 log; shift; log=$(mktemp)
+	"$@" >"$log" 2>&1 & local pid=$! i=0 f='|/-\'
+	while kill -0 "$pid" 2>/dev/null; do printf '\r  %s %s ' "${f:i++%4:1}" "$msg"; sleep 0.15; done
+	if wait "$pid"; then printf '\r  ✔ %s\n' "$msg"; else printf '\r  ✘ %s\n' "$msg"; cat "$log" >&2; rm -f "$log"; exit 1; fi
+	rm -f "$log"
+}
+
 DIR=${DIR:-/opt/server-monitoring}
 REPO=${REPO:-https://github.com/Rukshan2000/server-monitoring.git}
 
@@ -53,10 +62,10 @@ fi
 GO_IMG=golang:1.27
 if [ ! -f deploy/keys/release.key ]; then
 	mkdir -p deploy/keys
-	docker run --rm -v "$PWD":/src -w /src "$GO_IMG" go run ./cmd/release keygen deploy/keys
+	spin "Generating signing key" docker run --rm -v "$PWD":/src -w /src "$GO_IMG" go run ./cmd/release keygen deploy/keys
 fi
 VER=${VERSION:-1.0.$(date +%s)}
-docker run --rm -v "$PWD":/src -w /src -e GOFLAGS=-buildvcs=false "$GO_IMG" bash deploy/release.sh "$VER" deploy/keys/release.key
+spin "Building and signing agent (1-3 min)" docker run --rm -v "$PWD":/src -w /src -e GOFLAGS=-buildvcs=false "$GO_IMG" bash deploy/release.sh "$VER" deploy/keys/release.key
 
 # First run only: generate secrets. Existing .env is never overwritten (SECRET_KEY must not change).
 if [ ! -f deploy/.env ]; then
@@ -87,5 +96,5 @@ fi
 setenv() { { grep -v "^$1=" deploy/.env || true; echo "$1=$2"; } > deploy/.env.new && mv deploy/.env.new deploy/.env && chmod 600 deploy/.env; }
 setenv DOMAIN "$DOMAIN"; setenv PUBLIC_URL "$PUBLIC_URL"; setenv HTTP_PORT "$HTTP_PORT"; setenv HTTPS_PUBLISH "$HTTPS_PUBLISH"
 
-docker compose -f deploy/compose.yaml up -d --build
+spin "Building and starting the dashboard (2-5 min)" docker compose -f deploy/compose.yaml up -d --build
 echo "Done: $PUBLIC_URL  (back up the db volume and $DIR/deploy/.env)"
