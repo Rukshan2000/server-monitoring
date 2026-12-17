@@ -15,10 +15,12 @@ DIR=${DIR:-/opt/server-monitoring}
 REPO=${REPO:-https://github.com/Rukshan2000/server-monitoring.git}
 
 command -v docker >/dev/null || curl -fsSL https://get.docker.com | sh
-command -v git >/dev/null || { apt-get update && apt-get install -y git; } 
+[ -f "$DIR/deploy/compose.yaml" ] || command -v git >/dev/null || { apt-get update && apt-get install -y git; } 
 command -v openssl >/dev/null || { apt-get update && apt-get install -y openssl; }
 
-if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only; else git clone --depth 1 "$REPO" "$DIR"; fi
+if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only
+elif [ ! -f "$DIR/deploy/compose.yaml" ]; then git clone --depth 1 "$REPO" "$DIR"   # else: files were copied here (rsync), use as is
+fi
 cd "$DIR"
 
 # Signing key (kept in $DIR/deploy/keys, git-ignored). Back it up; keep release.key safe.
