@@ -126,3 +126,11 @@ The dashboard runs nothing itself. App names you add are kept in your browser on
 **SSH login notifications:** every accepted SSH login is sent to all enabled notification channels
 (whatever their severity filter) and listed in the Alert center. Needs agent 1.2.0 in the
 `systemd-journal` group, which the installer sets up.
+
+## Quick install
+
+    curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo bash
+
+## License
+
+[MIT](LICENSE)
