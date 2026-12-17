@@ -10,8 +10,8 @@ notifications and dashboard. No third-party monitoring software. Design: [PLAN.m
     curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo bash
 
 It asks for the admin email and password (blank = generate). With no domain it serves plain HTTP on the server's IP;
-for HTTPS add `DOMAIN=monitor.example.com` (DNS pointing at the server, ports 80/443 open) and optionally
-`HTTP_PORT=8080` after `sudo`. Re-running updates in place and keeps `deploy/.env` and the signing key.
+for HTTPS add `DOMAIN=monitor.example.com` (DNS pointing at the server, ports 80/443 open) and, without a domain,
+it lists the ports in use and asks which one to use (default 80, or 8080 if 80 is taken). Re-running updates in place and keeps `deploy/.env` and the signing key.
 
 **Manual deploy**
 
