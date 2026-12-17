@@ -38,8 +38,11 @@ if [ ! -f deploy/.env ]; then
 	if [ -r /dev/tty ]; then
 		[ -n "${ADMIN_EMAIL:-}" ] || { read -rp "Admin email [admin@example.com]: " ADMIN_EMAIL </dev/tty || true; }
 		if [ -z "${ADMIN_PASSWORD:-}" ]; then
-			read -rsp "Admin password (12+ chars, blank = generate): " ADMIN_PASSWORD </dev/tty || true; echo
-			[ -z "$ADMIN_PASSWORD" ] || [ ${#ADMIN_PASSWORD} -ge 12 ] || { echo "Password must be 12+ characters" >&2; exit 1; }
+			while :; do
+				read -rsp "Admin password (12+ chars, blank = generate): " ADMIN_PASSWORD </dev/tty || true; echo
+				[ -z "$ADMIN_PASSWORD" ] || [ ${#ADMIN_PASSWORD} -ge 12 ] && break
+				echo "Too short (${#ADMIN_PASSWORD} chars); need 12+. Try again." >&2
+			done
 		fi
 	fi
 	ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
