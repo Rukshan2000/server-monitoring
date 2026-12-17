@@ -150,6 +150,12 @@ func (a *API) saveEndpoint(w http.ResponseWriter, r *http.Request, u user) {
 		if err != nil {
 			return "", nil, err
 		}
+		// Open alerts are matched to their endpoint by server and name, so they follow it when either changes.
+		if _, err := tx.Exec(ctx, `UPDATE alert_events e SET server_id = $1, series = $2 FROM endpoint_monitors m, alert_rules r
+			WHERE m.id = $3 AND r.id = e.rule_id AND r.metric LIKE 'endpoint.%' AND e.series = m.name AND e.resolved_at IS NULL`,
+			in.ServerID, in.Name, id); err != nil {
+			return "", nil, err
+		}
 		return in.Name + " " + in.Target, nil, affected(tx.Exec(ctx, `UPDATE endpoint_monitors SET server_id = $1, name = $2, kind = $3,
 			target = $4, interval_seconds = $5, timeout_ms = $6, enabled = $7 WHERE id = $8`, append(args, id)...))
 	})

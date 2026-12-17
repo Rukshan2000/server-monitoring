@@ -737,3 +737,21 @@ func TestAPIKeys(t *testing.T) {
 		t.Fatalf("revoked key works: %d", c)
 	}
 }
+
+// An open endpoint alert is matched to its endpoint by server and name, so editing either must carry the alert along.
+func TestEndpointEditKeepsOpenAlertResolvable(t *testing.T) {
+	e := newEnv(t)
+	id, _ := e.server(t, "s1")
+	e.exec(t, `DELETE FROM alert_events`)
+	e.exec(t, `INSERT INTO alert_rules (name, metric, comparator, threshold, for_seconds, interval_seconds, severity, enabled)
+		VALUES ('ep down', 'endpoint.up', '<', 1, 0, 10, 'critical', true)`)
+	want(t, call(e.h, "POST", "/api/endpoints", `{"name":"shop","kind":"tcp","target":"127.0.0.1:1","interval_seconds":60,"timeout_ms":1000,"enabled":true}`, e.operator), 204)
+	mon := scalar[int](t, e, `SELECT id::int FROM endpoint_monitors WHERE name = 'shop'`)
+	e.exec(t, `INSERT INTO alert_events (rule_id, server_id, series, severity, summary)
+		SELECT id, NULL, 'shop', 'critical', 'down' FROM alert_rules WHERE name = 'ep down'`)
+	body := fmt.Sprintf(`{"server_id":%d,"name":"shop2","kind":"tcp","target":"127.0.0.1:1","interval_seconds":60,"timeout_ms":1000,"enabled":true}`, id)
+	want(t, call(e.h, "PUT", fmt.Sprintf("/api/endpoints/%d", mon), body, e.operator), 204)
+	if got := scalar[string](t, e, `SELECT series || ':' || server_id FROM alert_events WHERE resolved_at IS NULL`); got != fmt.Sprintf("shop2:%d", id) {
+		t.Fatalf("alert not moved with its endpoint: %q", got)
+	}
+}
