@@ -1,5 +1,10 @@
 {$DOMAIN} {
 	header Strict-Transport-Security "max-age=31536000"
 	encode zstd gzip
-	reverse_proxy server:8080
+	handle /mcp {
+		reverse_proxy mcp:3000
+	}
+	handle {
+		reverse_proxy server:8080
+	}
 }

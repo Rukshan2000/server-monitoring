@@ -92,7 +92,14 @@ with next steps), `list_servers`, `get_server`, `list_alerts`, `list_endpoints`,
 `add_endpoint`. Use a **viewer** account if you want Claude read-only. To let it fix things on the hosts themselves it
 needs SSH access in your own session; the MCP does not run commands on servers.
 
-## How it behaves
+**Run it on the server** (so anyone with the token can connect, no local install): create an operator user for it in
+Users, then in `deploy/.env` set `COMPOSE_PROFILES=mcp`, `MCP_EMAIL`, `MCP_PASSWORD` and `MCP_TOKEN` (`openssl rand -hex 24`)
+and run `docker compose -f deploy/compose.yaml up -d --build mcp caddy`. It is served at `<dashboard URL>/mcp`:
+
+    claude mcp add --transport http server-monitoring http://<server>:<port>/mcp --header "Authorization: Bearer <MCP_TOKEN>"
+
+Over plain HTTP the token is visible on the network; use a domain with HTTPS.
+
 
 | Topic | Behaviour |
 |---|---|

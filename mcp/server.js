@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 // MCP server for the monitoring platform: lets Claude see what is wrong and act on it.
+// Runs over stdio (Claude Code starts it), or over HTTP when PORT is set (needs MCP_TOKEN; clients send it as a Bearer token).
 // Env: MONITOR_URL (e.g. http://156.67.27.148:8082), MONITOR_EMAIL, MONITOR_PASSWORD.
 // Use an operator account for the write tools, or a viewer account to keep everything read-only.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 
 const { MONITOR_URL, MONITOR_EMAIL, MONITOR_PASSWORD } = process.env
 if (!MONITOR_URL || !MONITOR_EMAIL || !MONITOR_PASSWORD) {
@@ -43,6 +47,7 @@ const run = (fn) => async (args) => {
   try { return out(await fn(args)) } catch (e) { return { isError: true, content: [{ type: 'text', text: String(e.message) }] } }
 }
 
+function build() {
 const server = new McpServer({ name: 'server-monitoring', version: '1.0.0' })
 
 server.registerTool('diagnose', {
@@ -135,4 +140,35 @@ server.registerPrompt('triage', {
     'Do not mute or delete a check just to make it green unless I say it is down on purpose.' } }],
 }))
 
-await server.connect(new StdioServerTransport())
+return server
+}
+
+if (!process.env.PORT) {
+  await build().connect(new StdioServerTransport())
+} else {
+  const TOKEN = process.env.MCP_TOKEN
+  if (!TOKEN) { console.error('MCP_TOKEN is required when PORT is set'); process.exit(1) }
+  const authorized = (req) => {
+    const a = Buffer.from(req.headers.authorization || ''), b = Buffer.from('Bearer ' + TOKEN)
+    return a.length === b.length && crypto.timingSafeEqual(a, b)
+  }
+  const reply = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)) }
+  http.createServer(async (req, res) => {
+    try {
+      if (req.url === '/healthz') return reply(res, 200, { ok: true })
+      if (!authorized(req)) return reply(res, 401, { error: 'unauthorized' })
+      if (req.url !== '/mcp') return reply(res, 404, { error: 'not found' })
+      if (req.method !== 'POST') return reply(res, 405, { error: 'use POST' })
+      let n = 0; const chunks = []
+      for await (const c of req) { n += c.length; if (n > 1 << 20) return reply(res, 413, { error: 'too large' }); chunks.push(c) }
+      // Stateless: a fresh server per request, so nothing is kept between calls.
+      const server = build(), transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+      res.on('close', () => { transport.close(); server.close() })
+      await server.connect(transport)
+      await transport.handleRequest(req, res, JSON.parse(Buffer.concat(chunks)))
+    } catch (e) {
+      console.error('request failed', e.message)
+      if (!res.headersSent) reply(res, 500, { error: 'request failed' })
+    }
+  }).listen(Number(process.env.PORT), '0.0.0.0')
+}
