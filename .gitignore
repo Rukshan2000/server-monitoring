@@ -10,4 +10,4 @@ web/dist/*
 /deploy/release/
 /deploy/keys/
 *.key
-mcp/node_modules/
+node_modules/
