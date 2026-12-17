@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-command install of the monitoring server. Needs docker (with compose) and git.
 # No domain? Leave DOMAIN out: it serves plain HTTP on this server's IP (optionally HTTP_PORT=8080). Not encrypted.
-#   curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo DOMAIN=monitor.example.com ADMIN_EMAIL=you@example.com bash
+#   curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo bash   # optional vars: DOMAIN=... ADMIN_EMAIL=... HTTP_PORT=...
 set -euo pipefail
 HTTP_PORT=${HTTP_PORT:-80}
 if [ -z "${DOMAIN:-}" ]; then
@@ -11,7 +11,7 @@ if [ -z "${DOMAIN:-}" ]; then
 else
 	PUBLIC_URL=https://$DOMAIN
 fi
-: "${ADMIN_EMAIL:?set ADMIN_EMAIL=you@example.com}"
+ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
 DIR=${DIR:-/opt/server-monitoring}
 REPO=${REPO:-https://github.com/Rukshan2000/server-monitoring.git}
 
