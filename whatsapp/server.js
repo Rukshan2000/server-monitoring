@@ -29,7 +29,8 @@ function start() {
   state = 'starting'; qr = null
   client = new Client({
     authStrategy: new LocalAuth({ dataPath: '/data' }),
-    puppeteer: { headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
+    authTimeoutMs: 180000,
+    puppeteer: { headless: true, protocolTimeout: 180000, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] },
   })
   client.on('qr', async (q) => { state = 'qr'; qr = await QR.toDataURL(q, { margin: 1, width: 300 }) })
   client.on('authenticated', () => { state = 'authenticating'; qr = null })
@@ -39,7 +40,10 @@ function start() {
     console.error('disconnected', why); state = 'disconnected'; number = null
     client.destroy().catch(() => {}).finally(() => setTimeout(start, 5000))
   })
-  client.initialize().catch((e) => { console.error('init failed', e.message); state = 'disconnected'; setTimeout(start, 15000) })
+  client.initialize().catch((e) => {
+    console.error('init failed', e.message); state = 'disconnected'
+    client.destroy().catch(() => {}).finally(() => setTimeout(start, 15000)) // destroy, or every retry leaks a Chromium
+  })
 }
 start()
 
