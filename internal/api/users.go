@@ -174,7 +174,7 @@ func (a *API) changePassword(w http.ResponseWriter, r *http.Request, u user) {
 		internal(w, err)
 		return
 	}
-	http.SetCookie(w, sessionCookie("", -1))
+	http.SetCookie(w, a.sessionCookie("", -1))
 	w.WriteHeader(http.StatusNoContent)
 }
 

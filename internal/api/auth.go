@@ -91,9 +91,9 @@ func (a *API) require(permission string, next handler) http.Handler {
 	})
 }
 
-func sessionCookie(value string, maxAge int) *http.Cookie {
+func (a *API) sessionCookie(value string, maxAge int) *http.Cookie {
 	return &http.Cookie{Name: "session", Value: value, Path: "/", MaxAge: maxAge,
-		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}
+		HttpOnly: true, Secure: !strings.HasPrefix(a.PublicURL, "http://"), SameSite: http.SameSiteStrictMode}
 }
 
 func (a *API) login(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +132,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		internal(w, err)
 		return
 	}
-	http.SetCookie(w, sessionCookie(token, int(sessionTTL.Seconds())))
+	http.SetCookie(w, a.sessionCookie(token, int(sessionTTL.Seconds())))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -142,7 +142,7 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request, _ user) {
 		internal(w, err)
 		return
 	}
-	http.SetCookie(w, sessionCookie("", -1))
+	http.SetCookie(w, a.sessionCookie("", -1))
 	w.WriteHeader(http.StatusNoContent)
 }
 

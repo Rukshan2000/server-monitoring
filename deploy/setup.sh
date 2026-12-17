@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # One-command install of the monitoring server. Needs docker (with compose) and git.
+# No domain? Leave DOMAIN out: it serves plain HTTP on this server's IP (optionally HTTP_PORT=8080). Not encrypted.
 #   curl -fsSL https://raw.githubusercontent.com/Rukshan2000/server-monitoring/main/deploy/setup.sh | sudo DOMAIN=monitor.example.com ADMIN_EMAIL=you@example.com bash
 set -euo pipefail
-: "${DOMAIN:?set DOMAIN=your.domain (DNS must point here; ports 80/443 open)}"
+HTTP_PORT=${HTTP_PORT:-80}
+if [ -z "${DOMAIN:-}" ]; then
+	IP=$(curl -fsS https://api.ipify.org || hostname -I | cut -d' ' -f1)
+	[ "$HTTP_PORT" = 80 ] && PUBLIC_URL=http://$IP || PUBLIC_URL=http://$IP:$HTTP_PORT
+	DOMAIN=:80   # Caddy serves plain HTTP, no certificate
+else
+	PUBLIC_URL=https://$DOMAIN
+fi
 : "${ADMIN_EMAIL:?set ADMIN_EMAIL=you@example.com}"
 DIR=${DIR:-/opt/server-monitoring}
 REPO=${REPO:-https://github.com/Rukshan2000/server-monitoring.git}
@@ -28,6 +36,8 @@ if [ ! -f deploy/.env ]; then
 	ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -d '/+=')
 	cat > deploy/.env <<ENV
 DOMAIN=$DOMAIN
+PUBLIC_URL=$PUBLIC_URL
+HTTP_PORT=$HTTP_PORT
 DB_PASSWORD=$(openssl rand -hex 24)
 SECRET_KEY=$(openssl rand -base64 32)
 ADMIN_EMAIL=$ADMIN_EMAIL
@@ -38,4 +48,4 @@ ENV
 fi
 
 docker compose -f deploy/compose.yaml up -d --build
-echo "Done: https://$DOMAIN  (back up the db volume and $DIR/deploy/.env)"
+echo "Done: $PUBLIC_URL  (back up the db volume and $DIR/deploy/.env)"
