@@ -78,6 +78,20 @@ container next to the server. It drives WhatsApp Web with one *bot number* (the 
 Add or remove numbers any time by editing the channel. This is an unofficial client: use a dedicated number, send only
 to people who expect the messages, and expect that WhatsApp may block the number.
 
+## Claude (MCP) for fixing server issues
+
+`mcp/` is an [MCP](https://modelcontextprotocol.io) server that lets Claude see what is wrong and act on it through the
+dashboard API. `.mcp.json` registers it for Claude Code in this repository.
+
+    cd mcp && npm install
+    export MONITOR_URL=http://<server>:<port> MONITOR_EMAIL=<user> MONITOR_PASSWORD=<password>
+
+Then ask Claude "triage the servers" (or run the `triage` prompt). Tools: `diagnose` (start here: everything that is wrong,
+with next steps), `list_servers`, `get_server`, `list_alerts`, `list_endpoints`, `endpoint_history`, `recent_events`,
+`whatsapp_status`, and, with an operator account, `acknowledge_alert`, `set_endpoint_known_down`, `update_endpoint_target`,
+`add_endpoint`. Use a **viewer** account if you want Claude read-only. To let it fix things on the hosts themselves it
+needs SSH access in your own session; the MCP does not run commands on servers.
+
 ## How it behaves
 
 | Topic | Behaviour |
