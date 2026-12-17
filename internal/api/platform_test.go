@@ -696,3 +696,44 @@ func TestWhatsAppRecipientsChooseWhatTheyGet(t *testing.T) {
 		t.Errorf("duplicates not removed: %v", got)
 	}
 }
+
+func TestAPIKeys(t *testing.T) {
+	e := newEnv(t)
+	viewerID := scalar[int](t, e, `SELECT id::int FROM users WHERE role = 'viewer' LIMIT 1`)
+	w := call(e.h, "POST", "/api/keys", fmt.Sprintf(`{"user_id":%d,"name":"claude"}`, viewerID), e.admin)
+	want(t, w, 200)
+	var out struct{ Token string }
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if !strings.HasPrefix(out.Token, "mk_") {
+		t.Fatalf("token %q", out.Token)
+	}
+	bearer := func(method, path, token string) int {
+		return call(e.h, method, path, "", nil, "Authorization", "Bearer "+token).Code
+	}
+	if c := bearer("GET", "/api/servers", out.Token); c != 200 {
+		t.Fatalf("key rejected: %d", c)
+	}
+	if c := bearer("DELETE", "/api/servers/1", out.Token); c != 403 { // a viewer key can only read
+		t.Fatalf("viewer key wrote: %d", c)
+	}
+	if c := bearer("GET", "/api/servers", "mk_wrong"); c != 401 {
+		t.Fatalf("bad key: %d", c)
+	}
+	if strings.Contains(string(scalar[[]byte](t, e, `SELECT token_hash FROM api_keys`)), out.Token) {
+		t.Fatal("key stored in the clear")
+	}
+	want(t, call(e.h, "POST", "/api/keys", fmt.Sprintf(`{"user_id":%d,"name":"x"}`, viewerID), e.operator), 403)
+	if strings.Contains(call(e.h, "GET", "/api/keys", "", e.admin).Body.String(), out.Token) {
+		t.Fatal("list returns the key")
+	}
+	e.exec(t, `UPDATE users SET disabled = true WHERE id = $1`, viewerID)
+	if c := bearer("GET", "/api/servers", out.Token); c != 401 {
+		t.Fatalf("disabled user's key still works: %d", c)
+	}
+	e.exec(t, `UPDATE users SET disabled = false WHERE id = $1`, viewerID)
+	id := scalar[int](t, e, `SELECT id::int FROM api_keys`)
+	want(t, call(e.h, "DELETE", fmt.Sprintf("/api/keys/%d", id), "", e.admin), 204)
+	if c := bearer("GET", "/api/servers", out.Token); c != 401 {
+		t.Fatalf("revoked key works: %d", c)
+	}
+}

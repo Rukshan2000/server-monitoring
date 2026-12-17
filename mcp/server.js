@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // MCP server for the monitoring platform: lets Claude see what is wrong and act on it.
 // Runs over stdio (Claude Code starts it), or over HTTP when PORT is set (needs MCP_TOKEN; clients send it as a Bearer token).
-// Env: MONITOR_URL (e.g. http://156.67.27.148:8082), MONITOR_EMAIL, MONITOR_PASSWORD.
+// Env: MONITOR_URL (e.g. http://156.67.27.148:8082) and MONITOR_TOKEN (an API key from the dashboard's Users page),
+// or MONITOR_EMAIL + MONITOR_PASSWORD to sign in instead.
 // Use an operator account for the write tools, or a viewer account to keep everything read-only.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
@@ -10,15 +11,17 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 
-const { MONITOR_URL, MONITOR_EMAIL, MONITOR_PASSWORD } = process.env
-if (!MONITOR_URL || !MONITOR_EMAIL || !MONITOR_PASSWORD) {
-  console.error('Set MONITOR_URL, MONITOR_EMAIL and MONITOR_PASSWORD')
+const { MONITOR_URL, MONITOR_TOKEN, MONITOR_EMAIL, MONITOR_PASSWORD } = process.env
+if (!MONITOR_URL || !(MONITOR_TOKEN || (MONITOR_EMAIL && MONITOR_PASSWORD))) {
+  console.error('Set MONITOR_URL and MONITOR_TOKEN (or MONITOR_EMAIL and MONITOR_PASSWORD)')
   process.exit(1)
 }
 const base = MONITOR_URL.replace(/\/+$/, '')
 
 let cookie = ''
+const auth = () => (MONITOR_TOKEN ? { Authorization: 'Bearer ' + MONITOR_TOKEN } : { Cookie: cookie })
 async function login() {
+  if (MONITOR_TOKEN) return
   const res = await fetch(base + '/api/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email: MONITOR_EMAIL, password: MONITOR_PASSWORD }),
@@ -30,12 +33,12 @@ async function login() {
 /** Calls the dashboard API, logging in first and again when the session has expired. */
 async function api(method, path, body) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!cookie) await login()
+    if (!MONITOR_TOKEN && !cookie) await login()
     const res = await fetch(base + '/api' + path, {
-      method, headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      method, headers: { 'Content-Type': 'application/json', ...auth() },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
-    if (res.status === 401 && attempt === 0) { cookie = ''; continue }
+    if (res.status === 401 && attempt === 0 && !MONITOR_TOKEN) { cookie = ''; continue }
     const text = await res.text()
     if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${text.slice(0, 300)}`)
     return text ? JSON.parse(text) : null

@@ -64,17 +64,19 @@ type handler func(http.ResponseWriter, *http.Request, user)
 // require authenticates the session cookie and, if permission is non-empty, authorizes it.
 func (a *API) require(permission string, next handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie("session")
-		if err != nil {
-			fail(w, http.StatusUnauthorized, "not signed in")
-			return
+		u, viaKey, err := a.keyUser(r.Context(), r.Header.Get("Authorization"))
+		if !viaKey {
+			var c *http.Cookie
+			if c, err = r.Cookie("session"); err != nil {
+				fail(w, http.StatusUnauthorized, "not signed in")
+				return
+			}
+			err = a.DB.QueryRow(r.Context(), `
+				SELECT u.id, u.email, u.role, array(SELECT permission FROM role_permissions WHERE role = u.role ORDER BY 1)
+				FROM sessions s JOIN users u ON u.id = s.user_id
+				WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled`,
+				hashToken(c.Value)).Scan(&u.ID, &u.Email, &u.Role, &u.Permissions)
 		}
-		var u user
-		err = a.DB.QueryRow(r.Context(), `
-			SELECT u.id, u.email, u.role, array(SELECT permission FROM role_permissions WHERE role = u.role ORDER BY 1)
-			FROM sessions s JOIN users u ON u.id = s.user_id
-			WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.disabled`,
-			hashToken(c.Value)).Scan(&u.ID, &u.Email, &u.Role, &u.Permissions)
 		if errors.Is(err, pgx.ErrNoRows) {
 			fail(w, http.StatusUnauthorized, "not signed in")
 			return

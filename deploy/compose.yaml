@@ -46,8 +46,7 @@ services:
     depends_on: [server]
     environment:
       MONITOR_URL: http://server:8080
-      MONITOR_EMAIL: ${MCP_EMAIL:?}
-      MONITOR_PASSWORD: ${MCP_PASSWORD:?}
+      MONITOR_TOKEN: ${MCP_API_KEY:?}   # API key from the dashboard's Users page
       MCP_TOKEN: ${MCP_TOKEN:?}
 
   caddy:

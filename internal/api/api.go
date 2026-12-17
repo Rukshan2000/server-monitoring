@@ -48,6 +48,9 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("GET /api/users", a.require("users.manage", a.listUsers))
 	mux.Handle("POST /api/users", a.require("users.manage", a.createUser))
 	mux.Handle("PATCH /api/users/{id}", a.require("users.manage", a.updateUser))
+	mux.Handle("GET /api/keys", a.require("users.manage", a.listKeys))
+	mux.Handle("POST /api/keys", a.require("users.manage", a.createKey))
+	mux.Handle("DELETE /api/keys/{id}", a.require("users.manage", a.deleteByID("api_keys", "apikey.delete")))
 	mux.Handle("GET /api/audit", a.require("audit.read", a.listAudit))
 	read := func(pattern string, h handler) { mux.Handle(pattern, a.require("monitoring.read", h)) }
 	write := func(pattern string, h handler) { mux.Handle(pattern, a.require("monitoring.write", h)) }

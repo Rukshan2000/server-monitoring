@@ -5,8 +5,7 @@
       "args": ["mcp/server.js"],
       "env": {
         "MONITOR_URL": "${MONITOR_URL}",
-        "MONITOR_EMAIL": "${MONITOR_EMAIL}",
-        "MONITOR_PASSWORD": "${MONITOR_PASSWORD}"
+        "MONITOR_TOKEN": "${MONITOR_TOKEN}"
       }
     }
   }

@@ -47,6 +47,45 @@ export function Settings({ me }: { me: Me }) {
 
 const roles: Field = { name: 'role', label: 'Role', options: [['admin', 'Admin'], ['operator', 'Operator'], ['viewer', 'Viewer']] }
 
+/** API keys for tools such as the MCP server. A key acts as its user; the key is shown once. */
+function ApiKeys({ users }: { users: Row[] }) {
+  const list = useData<Row[]>('/keys', false)
+  const [adding, setAdding] = useState(false)
+  const [token, setToken] = useState('')
+  return (
+    <>
+      <h3 style={{ marginTop: '2rem' }}>API keys</h3>
+      <div className="flex gap-1" style={{ marginBottom: '.5rem' }}>
+        <button className="btn btn-primary" onClick={() => setAdding(true)}>Create key</button>
+      </div>
+      <Table rows={list.data} error={list.error} empty="No API keys." columns={[
+        ['Name', (k) => k.name], ['Acts as', (k) => `${k.user} (${k.role})`], ['Created', (k) => when(k.created_at)],
+        ['Last used', (k) => (k.last_used_at ? when(k.last_used_at) : 'never')],
+        ['', (k) => <Action label="Revoke" method="DELETE" path={`/keys/${k.id}`} confirm="Revoke this key? Anything using it stops working." done={list.reload} />],
+      ]} />
+      {adding && (
+        <Modal title="Create API key" onClose={() => setAdding(false)}>
+          <Form label="Create" fields={[
+            { name: 'name', label: 'Name, e.g. claude-mcp' },
+            { name: 'user_id', label: 'Acts as user (its role limits what the key can do)', options: users.filter((u) => !u.disabled).map((u) => [u.id, `${u.email} (${u.role})`]) },
+          ]} submit={async (v) => {
+            const r = await api<{ token: string }>('/keys', 'POST', { name: v.name, user_id: Number(v.user_id) })
+            setAdding(false)
+            setToken(r.token)
+            list.reload()
+          }} />
+        </Modal>
+      )}
+      {token && (
+        <Modal title="Copy your key now" onClose={() => setToken('')}>
+          <p>This key is shown only once. Store it somewhere safe.</p>
+          <input readOnly value={token} style={{ width: '100%' }} onFocus={(e) => e.target.select()} />
+        </Modal>
+      )}
+    </>
+  )
+}
+
 export function Users({ me }: { me: Me }) {
   const list = useData<Row[]>('/users', false)
   const [editing, setEditing] = useState<Row | null>(null)
@@ -69,6 +108,7 @@ export function Users({ me }: { me: Me }) {
             }} />
         </Modal>
       )}
+      <ApiKeys users={list.data ?? []} />
     </Page>
   )
 }
